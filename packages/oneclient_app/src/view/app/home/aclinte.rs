@@ -71,10 +71,14 @@ const DEMO_MODS: [(&str, &str); 8] = [
     ("Krypton", "0.2.3"),
 ];
 
-const CHAR_LEFT: f32 = 1050.;
-const CHAR_TOP: f32 = 150.;
-const CHAR_W: f32 = 310.;
-const CHAR_H: f32 = 730.;
+// The character walks in on its legs: the approved build ships 44 frames at 15fps,
+// starting at CHAR0, at this exact rect of the design space.
+const CHAR_LEFT: f32 = 1043.;
+const CHAR_TOP: f32 = 146.;
+const CHAR_W: f32 = 397.;
+const CHAR_H: f32 = 751.;
+const CHAR_FRAMES: usize = 44;
+const CHAR_FPS: f32 = 15.;
 
 // the mark's own box in the approved design, centred on (HX, HY)
 const LOGO_W: f32 = 84.;
@@ -175,7 +179,7 @@ fn fades(t: f32) -> (f32, f32) {
 #[derive(Default)]
 struct Images {
     bg: Option<SkImage>,
-    char_img: RefCell<Option<SkImage>>,
+    char_frame: RefCell<Option<(usize, SkImage)>>,
     logo: RefCell<Option<SkImage>>,
 }
 
@@ -195,15 +199,20 @@ impl Images {
         self.bg.as_ref()
     }
 
-    /// The home character and the mark, decoded once and kept.
-    fn character(&self) -> Option<SkImage> {
-        let mut cache = self.char_img.borrow_mut();
-        if cache.is_none() {
-            *cache = AppAssets::get_bytes("aclinte/char.png")
-                .as_ref()
-                .and_then(decode_image);
+    /// One walk-in frame, decoded when the frame index changes and kept after that.
+    fn character(&self, index: usize) -> Option<SkImage> {
+        let mut cache = self.char_frame.borrow_mut();
+        if let Some((cached, image)) = cache.as_ref()
+            && *cached == index
+        {
+            return Some(image.clone());
         }
-        cache.clone()
+        let path = format!("aclinte/char/f{index:03}.png");
+        let image = AppAssets::get_bytes(&path)
+            .as_ref()
+            .and_then(decode_image)?;
+        *cache = Some((index, image.clone()));
+        Some(image)
     }
 
     fn logo(&self) -> Option<SkImage> {
@@ -228,20 +237,27 @@ impl Component for AClinteHome {
         let mut text_alpha = use_state(|| 0f32);
         let clock = use_hook(|| Rc::new(Cell::new(0f32)));
         let images = use_hook(|| Rc::new(RefCell::new(Images::default())));
-        let start = use_hook(|| Instant::now());
+        // The intro starts when the window first paints, not when the component mounts: the
+        // window takes a moment to appear, and the mark has to be seen spinning from its
+        // first visible frame.
+        let start = use_hook(|| Rc::new(Cell::new(None::<Instant>)));
 
         // One frame loop for the intro and the idle spin. It writes a plain Cell that
         // the Skia layer reads, and only touches reactive state while the text is
         // still fading in, so the element tree is not rebuilt every frame.
         use_hook({
             let clock = clock.clone();
+            let start = start.clone();
             move || {
                 spawn(async move {
                     let ticker = RenderingTicker::get();
                     let window = Platform::get().current_window();
                     loop {
                         ticker.tick().await;
-                        let t = start.elapsed().as_secs_f32();
+                        let t = start
+                            .get()
+                            .map(|s| s.elapsed().as_secs_f32())
+                            .unwrap_or(0.);
                         clock.set(t);
                         let (_, ft) = fades(t);
                         if (*text_alpha.peek() - ft).abs() > 0.01 {
@@ -326,10 +342,14 @@ impl Component for AClinteHome {
         let decor = {
             let clock = clock.clone();
             let images = images.clone();
+            let start = start.clone();
             let render_cb = RenderCallback::new(move |ctx: &mut FillRenderContext| {
                 let RenderTarget::Background { canvas, .. } = &ctx.target else {
                     return;
                 };
+                if start.get().is_none() {
+                    start.set(Some(Instant::now()));
+                }
                 let t = clock.get();
                 let (fb, ft) = fades(t);
                 let mut images = images.borrow_mut();
@@ -986,8 +1006,13 @@ fn paint_decor(
         canvas.draw_circle((gx, gy), radius, &paint);
     }
 
-    // character sprite
-    if let Some(image) = images.character() {
+    // character: nothing until its walk-in starts, then the approved 44-frame walk
+    let frame = if t >= CHAR0 {
+        (((t - CHAR0) * CHAR_FPS) as usize).min(CHAR_FRAMES - 1)
+    } else {
+        usize::MAX
+    };
+    if let Some(image) = (frame < CHAR_FRAMES).then(|| images.character(frame)).flatten() {
         let mut paint = Paint::default();
         paint.set_anti_alias(true);
         let dst = SkRect::new(

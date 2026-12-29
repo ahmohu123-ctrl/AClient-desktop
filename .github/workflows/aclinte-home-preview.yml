@@ -35,9 +35,9 @@ jobs:
           choco install ffmpeg --no-progress -y
           ffmpeg -version | Select-Object -First 1
 
-      - name: Build the launcher (debug, no installer)
+      - name: Build the launcher (release, no installer)
         timeout-minutes: 60
-        run: cargo build -p oneclient_app
+        run: cargo build -p oneclient_app --release
 
       - name: Put the display at 1440x900
         timeout-minutes: 5
@@ -114,7 +114,7 @@ jobs:
         shell: pwsh
         continue-on-error: true
         run: |
-          $p = Start-Process -FilePath "target\debug\AClinte.exe" -PassThru
+          $p = Start-Process -FilePath "target\release\AClinte.exe" -PassThru
           Start-Sleep -Seconds 25
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
           $dir = Join-Path $env:APPDATA "AClinte\AClinte-dev"
@@ -206,7 +206,7 @@ jobs:
           Start-Sleep -Seconds 3
           Write-Host "display: $([Shot]::Set(1440,900))"
           $env:ACLINTE_HOME_DEMO = "1"
-          $p = Start-Process -FilePath "target\debug\AClinte.exe" -PassThru
+          $p = Start-Process -FilePath "target\release\AClinte.exe" -PassThru
           Start-Sleep -Seconds 30
           $p.Refresh()
           $h1 = $p.MainWindowHandle
@@ -330,7 +330,7 @@ jobs:
           # a warm-up launch: the first run fetches a Java runtime and pops its own notifications,
           # which has no business in the footage
           Write-Host "warm-up launch"
-          $warm = Start-Process -FilePath "target\debug\AClinte.exe" -PassThru
+          $warm = Start-Process -FilePath "target\release\AClinte.exe" -PassThru
           Start-Sleep -Seconds 35
           Get-Process AClinte -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
           Start-Sleep -Seconds 3
@@ -338,35 +338,31 @@ jobs:
           # frames hold the app and nothing else
           [void][Take]::HideForeign(@($PID))
           Start-Sleep -Milliseconds 500
-          # the whole desktop is recorded at its own resolution; the frame is cut to the window
-          # afterwards, so nothing about the capture can be scaled
+          # A real continuous capture. gdigrab reads the desktop framebuffer at 30fps from just
+          # before the app launches, so the intro is in the footage frame by frame instead of
+          # being sampled into a slideshow.
           $ff = Start-Process -FilePath "ffmpeg" -ArgumentList @(
-            '-y','-f','gdigrab','-framerate','30','-i','desktop','-t','18','-pix_fmt','yuv420p','take-raw.mp4'
+            '-y','-f','gdigrab','-framerate','30','-i','desktop','-t','32',
+            '-c:v','libx264','-preset','ultrafast','-crf','10','-pix_fmt','yuv420p','take-raw.mp4'
           ) -PassThru -NoNewWindow
-          Start-Sleep -Seconds 1
-          $app = Start-Process -FilePath "target\debug\AClinte.exe" -PassThru
+          Start-Sleep -Milliseconds 900
+          $app = Start-Process -FilePath "target\release\AClinte.exe" -PassThru
           $h = [IntPtr]::Zero
-          for ($i = 0; $i -lt 60; $i++) {
-            Start-Sleep -Milliseconds 100
+          for ($i = 0; $i -lt 300; $i++) {
+            Start-Sleep -Milliseconds 50
             $app.Refresh()
             $h = $app.MainWindowHandle
             if ($h -ne [IntPtr]::Zero) { break }
           }
           if ($h -eq [IntPtr]::Zero) { throw "the app never opened a window for the take" }
-          # the window is placed over and over for three seconds: the app centres itself on its
-          # first frames and a single MoveWindow loses that race
-          for ($i = 0; $i -lt 30; $i++) {
-            [void][Take]::MoveWindow($h, 0, 0, 1440, 810, $true)
-            [void][Take]::HideForeign(@($PID, $app.Id))
-            Start-Sleep -Milliseconds 100
-          }
+          Write-Host "window appeared $([int]((Get-Date) - $app.StartTime).TotalMilliseconds)ms after launch"
           [void][Take]::SetForegroundWindow($h)
-          $stop = (Get-Date).AddSeconds(5)
-          while ((Get-Date) -lt $stop) {
+          # the intro runs 5.5s from the first painted frame; give it room to finish, then press PLAY
+          $until = (Get-Date).AddSeconds(9)
+          while ((Get-Date) -lt $until) {
             [void][Take]::HideForeign(@($PID, $app.Id))
-            Start-Sleep -Milliseconds 250
+            Start-Sleep -Milliseconds 200
           }
-          [void][Take]::MoveWindow($h, 0, 0, 1440, 810, $true)
           $wr = New-Object Take+RECT
           [void][Take]::GetWindowRect($h, [ref]$wr)
           $r = New-Object Take+RECT
@@ -391,21 +387,72 @@ jobs:
             $x = [int]($sx + ($tx - $sx) * $e)
             $y = [int]($sy + ($ty - $sy) * $e)
             [void][Take]::SetCursorPos($x, $y)
-            Start-Sleep -Milliseconds 25
+            Start-Sleep -Milliseconds 20
           }
           Start-Sleep -Milliseconds 400
           [Take]::Click()
           Write-Host "PLAY pressed at $tx,$ty"
-          $stop = (Get-Date).AddSeconds(5)
-          while ((Get-Date) -lt $stop) {
+          $until = (Get-Date).AddSeconds(5)
+          while ((Get-Date) -lt $until) {
             [void][Take]::HideForeign(@($PID, $app.Id))
-            Start-Sleep -Milliseconds 250
+            Start-Sleep -Milliseconds 200
           }
           $ff.WaitForExit()
           Write-Host "raw take: $((Get-Item take-raw.mp4).Length) bytes"
-          ffmpeg -y -i take-raw.mp4 -vf "crop=${w}:${hh}:${wx}:${wy}" -c:v libx264 -crf 18 -preset veryfast -pix_fmt yuv420p launcher-take.mp4 2>&1 | Select-Object -Last 3
+          ffmpeg -y -i take-raw.mp4 -vf "crop=${w}:${hh}:${wx}:${wy}" -r 30 -fps_mode cfr -c:v libx264 -crf 16 -preset veryfast -pix_fmt yuv420p launcher-take.mp4 2>&1 | Select-Object -Last 2
           if (Test-Path launcher-take.mp4) { Write-Host "launcher-take.mp4 $((Get-Item launcher-take.mp4).Length) bytes" } else { Write-Host "::warning::launcher take was not written" }
-          Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
+
+      - name: Cut the take to the app's first frame and check it really moves
+        shell: pwsh
+        run: |
+          @'
+          import subprocess, pathlib, sys
+
+          src = "launcher-take.mp4"
+          W, H = 180, 101
+
+          def frames(path):
+              out = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-vf",
+                                    f"scale={W}:{H},format=gray", "-f", "rawvideo", "-"],
+                                   capture_output=True)
+              if out.returncode != 0:
+                  print(out.stderr.decode("utf-8", "replace")[-2000:])
+                  sys.exit(1)
+              raw = out.stdout
+              n = len(raw) // (W * H)
+              return [raw[i * W * H:(i + 1) * W * H] for i in range(n)]
+
+          fs = frames(src)
+          print(f"raw take: {len(fs)} frames at 30fps = {len(fs)/30:.2f}s")
+          first = next((i for i, f in enumerate(fs) if max(f) > 20), 0)
+          print(f"the app's first painted frame is frame {first} ({first/30:.2f}s in)")
+
+          keep = 15.0
+          subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{first/30:.3f}", "-i", src,
+                          "-t", f"{keep:.2f}", "-r", "30", "-fps_mode", "cfr",
+                          "-c:v", "libx264", "-crf", "16", "-preset", "veryfast",
+                          "-pix_fmt", "yuv420p", "launcher-take-final.mp4"], check=True)
+          size = pathlib.Path("launcher-take-final.mp4").stat().st_size
+          print(f"launcher-take-final.mp4 {size:,} bytes, {keep:.1f}s")
+
+          final = frames("launcher-take-final.mp4")
+          changes, per_second = [], [0] * int(keep)
+          for i in range(1, len(final)):
+              d = sum(abs(a - b) for a, b in zip(final[i][::5], final[i - 1][::5]))
+              if d > 220:
+                  changes.append(i)
+                  s = int(i / 30)
+                  if s < len(per_second):
+                      per_second[s] += 1
+          distinct = len(changes) + 1
+          print(f"distinct frames: {distinct} of {len(final)} = {distinct/(len(final)/30):.1f} per second")
+          print("distinct frames per second:", per_second)
+          if distinct / (len(final) / 30) < 20:
+              print("::warning::the take still changes less than 20 times a second")
+          else:
+              print("the take moves at real frame rate")
+          '@ | Set-Content -Encoding utf8 take_check.py
+          python take_check.py
 
       - name: Measure the difference against the approved mockup
         shell: pwsh
@@ -444,6 +491,7 @@ jobs:
             home-1920x1080.png
             home.mp4
             launcher-take.mp4
+            launcher-take-final.mp4
             take-raw.mp4
             diff.png
           if-no-files-found: warn
