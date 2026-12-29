@@ -201,6 +201,16 @@ jobs:
             $bmp.Save("$PWD\$name", [System.Drawing.Imaging.ImageFormat]::Png)
             Write-Host "saved $name"
           }
+          function Wait-Size($h, $w, $hh) {
+            for ($i = 0; $i -lt 60; $i++) {
+              [void][Shot]::MoveWindow($h, 0, 0, $w, $hh, $true)
+              $rr = New-Object Shot+RECT
+              [void][Shot]::GetClientRect($h, [ref]$rr)
+              if (($rr.Right - $rr.Left) -eq $w -and ($rr.Bottom - $rr.Top) -eq $hh) { return $true }
+              Start-Sleep -Milliseconds 200
+            }
+            return $false
+          }
           [void][Shot]::ShowWindow([Shot]::GetConsoleWindow(), 0)
           Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
           Start-Sleep -Seconds 3
@@ -214,7 +224,7 @@ jobs:
           # the window goes to the corner at exactly the size being photographed, so the
           # capture holds the app and nothing of the desktop, the taskbar or the console
           [void][Shot]::ShowWindow($h1, 9)
-          [void][Shot]::MoveWindow($h1, 0, 0, 1440, 900, $true)
+          Write-Host "window sized to 1440x900: $(Wait-Size $h1 1440 900)"
           [void][Shot]::SetForegroundWindow($h1)
           Start-Sleep -Milliseconds 900
           Shot $h1 "home-1440x900.png"
@@ -227,14 +237,17 @@ jobs:
           if (Test-Path home.mp4) { Write-Host "recorded home.mp4 $((Get-Item home.mp4).Length) bytes" } else { Write-Host "::warning::no recording was written" }
 
           [void][Shot]::ShowWindow($h1, 9)
-          [void][Shot]::MoveWindow($h1, 0, 0, 1200, 800, $true)
+          Write-Host "window sized to 1200x800: $(Wait-Size $h1 1200 800)"
           [void][Shot]::SetForegroundWindow($h1)
+          Start-Sleep -Milliseconds 600
           Shot $h1 "home-1200x800.png"
 
           Write-Host "display: $([Shot]::Set(1920,1080))"
+          Start-Sleep -Seconds 2
           [void][Shot]::ShowWindow($h1, 9)
-          [void][Shot]::MoveWindow($h1, 0, 0, 1920, 1080, $true)
+          Write-Host "window sized to 1920x1080: $(Wait-Size $h1 1920 1080)"
           [void][Shot]::SetForegroundWindow($h1)
+          Start-Sleep -Milliseconds 900
           Shot $h1 "home-1920x1080.png"
 
           $diag = Join-Path $env:TEMP "aclinte-home-diag.txt"
