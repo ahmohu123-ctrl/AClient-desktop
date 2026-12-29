@@ -257,23 +257,39 @@ impl Component for AClinteHome {
                     // ACLINTE_FRAME_LOG=<file> writes how many times the loop ticked and how
                     // many frames the window actually painted, once a second. Diagnostics only.
                     let log_path = std::env::var("ACLINTE_FRAME_LOG").ok();
+                    // ACLINTE_STEP_FILE=<file> freezes the intro on a fixed timestep: the file
+                    // holds the time in seconds, the loop paints that time and never advances on
+                    // its own. A capture then grabs frame N at exactly t = N/30 instead of
+                    // sampling a window that only presents a dozen times a second.
+                    let step_path = std::env::var("ACLINTE_STEP_FILE").ok();
                     let mut last_report = Instant::now();
                     let mut ticks = 0u64;
                     let mut sleep_us = 0u64;
                     let mut redraw_us = 0u64;
                     loop {
                         let sleep_start = Instant::now();
-                        match hz {
-                            Some(hz) => {
-                                tokio::time::sleep(std::time::Duration::from_millis(1000 / hz)).await
+                        if step_path.is_some() {
+                            tokio::time::sleep(std::time::Duration::from_millis(6)).await;
+                        } else {
+                            match hz {
+                                Some(hz) => {
+                                    tokio::time::sleep(std::time::Duration::from_millis(1000 / hz))
+                                        .await
+                                }
+                                None => ticker.tick().await,
                             }
-                            None => ticker.tick().await,
                         }
                         sleep_us += sleep_start.elapsed().as_micros() as u64;
-                        let t = start
-                            .get()
-                            .map(|s| s.elapsed().as_secs_f32())
-                            .unwrap_or(0.);
+                        let t = match step_path.as_ref() {
+                            Some(path) => std::fs::read_to_string(path)
+                                .ok()
+                                .and_then(|v| v.trim().parse::<f32>().ok())
+                                .unwrap_or(0.),
+                            None => start
+                                .get()
+                                .map(|s| s.elapsed().as_secs_f32())
+                                .unwrap_or(0.),
+                        };
                         ticks += 1;
                         if let Some(path) = log_path.as_ref()
                             && last_report.elapsed().as_secs_f32() >= 1.

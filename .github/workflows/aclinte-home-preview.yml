@@ -332,6 +332,46 @@ jobs:
               }
             }
 
+            /// One frame per fixed timestep. The step file holds the time in seconds; the app
+            /// paints that time and holds it, so frame N really is t = N/30. Every frame in the
+            /// take is a distinct render at the right timestamp instead of a sample of a window
+            /// that only presents a dozen times a second.
+            public static int RecordSteps(string rawPath, string stepFile, IntPtr hwnd, int w, int hh, int frames, int startFrame, int holdMs, uint flags, bool hold) {
+              var bmi = new BITMAPINFOHEADER();
+              bmi.biSize = 40;
+              bmi.biWidth = w;
+              bmi.biHeight = -hh;
+              bmi.biPlanes = 1;
+              bmi.biBitCount = 32;
+              bmi.biCompression = 0;
+              IntPtr screen = GetDC(IntPtr.Zero);
+              IntPtr mem = CreateCompatibleDC(screen);
+              IntPtr bits;
+              IntPtr dib = CreateDIBSection(screen, ref bmi, 0, out bits, IntPtr.Zero, 0);
+              if (dib == IntPtr.Zero) { throw new Exception("no DIB section"); }
+              IntPtr old = SelectObject(mem, dib);
+              var frame = new byte[w * hh * 4];
+              int sent = 0;
+              using (var fs = new System.IO.FileStream(rawPath, System.IO.FileMode.Append, System.IO.FileAccess.Write, System.IO.FileShare.None, 1 << 20)) {
+                for (int i = 0; i < frames; i++) {
+                  if (!hold) {
+                    double t = (startFrame + i) / 30.0;
+                    System.IO.File.WriteAllText(stepFile, t.ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture));
+                  }
+                  System.Threading.Thread.Sleep(holdMs);
+                  PrintWindow(hwnd, mem, flags);
+                  System.Runtime.InteropServices.Marshal.Copy(bits, frame, 0, frame.Length);
+                  fs.Write(frame, 0, frame.Length);
+                  sent++;
+                }
+              }
+              SelectObject(mem, old);
+              DeleteObject(dib);
+              DeleteDC(mem);
+              ReleaseDC(IntPtr.Zero, screen);
+              return sent;
+            }
+
             public static int RecordWindow(string path, IntPtr hwnd, int w, int hh, int seconds, int fps, uint flags) {
               var bmi = new BITMAPINFOHEADER();
               bmi.biSize = 40;
@@ -430,6 +470,10 @@ jobs:
           # at 60 for the take; without this the intro is recorded as a slideshow
           $env:ACLINTE_FRAME_HZ = "60"
           $env:ACLINTE_FRAME_LOG = Join-Path $env:TEMP "aclinte-frames.txt"
+          # the take is driven by this file: it holds the time in seconds and the app paints
+          # exactly that time, so frame N is t = N/30 and nothing depends on the display rate
+          $env:ACLINTE_STEP_FILE = Join-Path $env:TEMP "aclinte-step.txt"
+          Set-Content -Path $env:ACLINTE_STEP_FILE -Value "0.0000" -NoNewline
           Remove-Item $env:ACLINTE_FRAME_LOG -ErrorAction SilentlyContinue
           # a warm-up launch: the first run fetches a Java runtime and pops its own notifications,
           # which has no business in the footage
@@ -485,32 +529,30 @@ jobs:
           $sx = [int]($wx + $w * 0.82)
           $sy = [int]($wy + $hh * 0.78)
           Write-Host "PLAY at $tx,$ty (window origin $wx,$wy)"
-          # the intro runs 5.5s from the first painted frame, so PLAY is pressed at 11s
-          [Take]::ClickAt(11000, $tx, $ty)
-          [void][Take]::SetCursorPos($sx, $sy)
-          # which PrintWindow path can keep up: WM_PRINT (0) or the DWM full content (2)
-          $probe0 = [Take]::RecordWindow("$PWD\probe0.bgra", $h, $w, $hh, 2, 60, 0)
-          $score0 = [Take]::ContentScore("$PWD\probe0.bgra")
-          $probe2 = [Take]::RecordWindow("$PWD\probe2.bgra", $h, $w, $hh, 2, 60, 2)
-          $score2 = [Take]::ContentScore("$PWD\probe2.bgra")
-          Remove-Item probe0.bgra, probe2.bgra -ErrorAction SilentlyContinue
-          Write-Host "window grab probe: flags0=$($probe0/2) fps score=$score0, flags2=$($probe2/2) fps score=$score2"
-          $flag = if ($probe0 -ge $probe2 -and $score0 -gt 10000) { 0 } else { 2 }
-          Write-Host "using PrintWindow flags $flag"
+          $stepFile = $env:ACLINTE_STEP_FILE
+          $raw = "$PWD\step-raw.bgra"
+          Remove-Item $raw, take-raw.mp4 -ErrorAction SilentlyContinue
+          Remove-Item frames -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory frames | Out-Null
+          # 300 frames at t = 0 .. 9.967s: the whole intro plus the settle, one distinct render
+          # per frame. The hold is longer than a paint plus a present on this machine (~70ms).
           $t0 = Get-Date
-          $frames = [Take]::RecordWindow("$PWD\take-raw.bgra", $h, $w, $hh, 17, 30, $flag)
+          $n1 = [Take]::RecordSteps($raw, $stepFile, $h, $w, $hh, 300, 0, 130, 2, $false)
+          Write-Host "fixed-step intro frames: $n1"
+          # hold the settled home, press PLAY, hold again for the dialog
+          Set-Content -Path $stepFile -Value "10.0000" -NoNewline
+          Start-Sleep -Milliseconds 500
+          $n2 = [Take]::RecordSteps($raw, $stepFile, $h, $w, $hh, 15, 0, 130, 2, $true)
+          [Take]::ClickAt(0, $tx, $ty)
+          Start-Sleep -Milliseconds 1200
+          $n3 = [Take]::RecordSteps($raw, $stepFile, $h, $w, $hh, 30, 0, 130, 2, $true)
           $secs = ((Get-Date) - $t0).TotalSeconds
-          $fps = if ($secs -gt 0) { $frames / $secs } else { 30 }
-          Write-Host "window capture: $frames frames in $([math]::Round($secs,2))s = $([math]::Round($fps,1)) fps"
-          Write-Host "raw take: $((Get-Item take-raw.bgra).Length) bytes"
-          ffmpeg -y -f rawvideo -pixel_format bgra -video_size "${w}x${hh}" -framerate "$([math]::Round($fps,3))" -i take-raw.bgra -c:v libx264 -preset veryfast -crf 16 -pix_fmt yuv420p -fps_mode cfr -r 30 take-raw.mp4 2>&1 | Select-Object -Last 2
-          if ($w -lt 1000 -or $hh -lt 700) { throw "the take window measured ${w}x${hh}, too small to cut" }
-          if (Test-Path $env:ACLINTE_FRAME_LOG) {
-            Write-Host "the app's own frame log:"
-            Get-Content $env:ACLINTE_FRAME_LOG | ForEach-Object { Write-Host "  $_" }
-          } else {
-            Write-Host "::warning::the app wrote no frame log"
-          }
+          $total = $n1 + $n2 + $n3
+          Write-Host "held frames after PLAY: $($n2 + $n3), total $total frames in $([math]::Round($secs,1))s"
+          Write-Host "raw take: $((Get-Item $raw).Length) bytes"
+          python scripts/step_frames.py $raw $w $hh $total frames
+          ffmpeg -y -v error -framerate 30 -i frames/f%04d.png -c:v libx264 -preset veryfast -crf 16 -pix_fmt yuv420p -fps_mode cfr -r 30 take-raw.mp4 2>&1 | Select-Object -Last 2
+          if (-not (Test-Path take-raw.mp4)) { throw "the fixed-step take was not encoded" }
           Copy-Item take-raw.mp4 launcher-take.mp4 -Force
           if (Test-Path launcher-take.mp4) { Write-Host "launcher-take.mp4 $((Get-Item launcher-take.mp4).Length) bytes" } else { Write-Host "::warning::launcher take was not written" }
 
