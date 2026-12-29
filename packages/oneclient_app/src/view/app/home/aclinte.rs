@@ -24,7 +24,7 @@ use oneclient_content::packages::ContentType;
 use skia_safe::canvas::SrcRectConstraint;
 #[allow(deprecated)]
 use skia_safe::gradient_shader;
-use skia_safe::sampling_options::CubicResampler;
+use skia_safe::sampling_options::FilterMode;
 use skia_safe::{Color as SkColor, PaintCap, PaintJoin, PaintStyle, PathBuilder, TileMode};
 
 use crate::AppAssets;
@@ -103,6 +103,8 @@ fn eio(t: f32) -> f32 {
 
 /// Frames this window actually painted, for the capture diagnostics.
 static PAINTS: AtomicU64 = AtomicU64::new(0);
+/// Microseconds spent inside the paint callback, same reason.
+static PAINT_US: AtomicU64 = AtomicU64::new(0);
 
 struct MarkPose {
     r: f32,
@@ -273,12 +275,18 @@ impl Component for AClinteHome {
                             && last_report.elapsed().as_secs_f32() >= 1.
                         {
                             let paints = PAINTS.swap(0, Ordering::Relaxed);
+                            let paint_us = PAINT_US.swap(0, Ordering::Relaxed);
                             if let Ok(mut file) = std::fs::OpenOptions::new()
                                 .create(true)
                                 .append(true)
                                 .open(path)
                             {
-                                let _ = writeln!(file, "{:.1}s ticks={ticks} paints={paints}", t);
+                                let avg_ms = if paints > 0 { paint_us as f64 / paints as f64 / 1000. } else { 0. };
+                                let _ = writeln!(
+                                    file,
+                                    "{:.1}s ticks={ticks} paints={paints} paint_ms={avg_ms:.1}",
+                                    t
+                                );
                             }
                             ticks = 0;
                             last_report = Instant::now();
@@ -375,11 +383,13 @@ impl Component for AClinteHome {
                 if start.get().is_none() {
                     start.set(Some(Instant::now()));
                 }
+                let paint_start = Instant::now();
                 PAINTS.fetch_add(1, Ordering::Relaxed);
                 let t = clock.get();
                 let (fb, ft) = fades(t);
                 let mut images = images.borrow_mut();
                 paint_decor(canvas, &mut images, t, fb, ft, s, ox, oy, vw, vh);
+                PAINT_US.fetch_add(paint_start.elapsed().as_micros() as u64, Ordering::Relaxed);
             });
             rect()
                 .width(Size::fill())
@@ -1084,7 +1094,7 @@ fn paint_decor(
             bg,
             Some((&src, SrcRectConstraint::Strict)),
             dst,
-            SamplingOptions::from(CubicResampler::mitchell()),
+            SamplingOptions::from(FilterMode::Linear),
             &paint,
         );
     }
@@ -1154,7 +1164,7 @@ fn paint_decor(
             &image,
             Some((&src, SrcRectConstraint::Strict)),
             dst,
-            SamplingOptions::from(CubicResampler::mitchell()),
+            SamplingOptions::from(FilterMode::Linear),
             &paint,
         );
     }
