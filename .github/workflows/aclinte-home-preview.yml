@@ -145,6 +145,17 @@ jobs:
           using System;
           using System.Runtime.InteropServices;
           public class Shot {
+            [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, IntPtr dwExtraInfo);
+            /// Presses a key with a modifier the way a hand does, so the app sees a real
+            /// shortcut instead of a window message it can ignore.
+            public static void KeyCombo(byte mod, byte key) {
+              keybd_event(mod, 0, 0, IntPtr.Zero);
+              System.Threading.Thread.Sleep(60);
+              keybd_event(key, 0, 0, IntPtr.Zero);
+              System.Threading.Thread.Sleep(80);
+              keybd_event(key, 0, 2, IntPtr.Zero);
+              keybd_event(mod, 0, 2, IntPtr.Zero);
+            }
             [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
             public struct DEVMODE {
               [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
@@ -239,6 +250,14 @@ jobs:
           [void][Shot]::SetForegroundWindow($h1)
           Start-Sleep -Milliseconds 900
           Shot $h1 "home-1440x900.png"
+
+          # the settings page too, so the sound switch and its level can be seen: Ctrl+,
+          # is the launcher's own shortcut for it (VK_CONTROL 0x11, VK_OEM_COMMA 0xBC)
+          [void][Shot]::SetForegroundWindow($h1)
+          Start-Sleep -Milliseconds 400
+          [void][Shot]::KeyCombo(0x11, 0xBC)
+          Start-Sleep -Milliseconds 1500
+          Shot $h1 "settings-1440x900.png"
 
           $ff = Start-Process -FilePath "ffmpeg" -ArgumentList @(
             '-y','-f','gdigrab','-framerate','15','-video_size','1440x900','-i','desktop',
@@ -762,6 +781,7 @@ jobs:
           path: |
             home-screen.png
             home-1440x900.png
+            settings-1440x900.png
             home-1200x800.png
             home-1920x1080.png
             home.mp4
