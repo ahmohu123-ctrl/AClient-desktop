@@ -532,8 +532,6 @@ jobs:
           $stepFile = $env:ACLINTE_STEP_FILE
           $raw = "$PWD\step-raw.bgra"
           Remove-Item $raw, take-raw.mp4 -ErrorAction SilentlyContinue
-          Remove-Item frames -Recurse -Force -ErrorAction SilentlyContinue
-          New-Item -ItemType Directory frames | Out-Null
           # 300 frames at t = 0 .. 9.967s: the whole intro plus the settle, one distinct render
           # per frame. The hold is longer than a paint plus a present on this machine (~70ms).
           $t0 = Get-Date
@@ -550,8 +548,9 @@ jobs:
           $total = $n1 + $n2 + $n3
           Write-Host "held frames after PLAY: $($n2 + $n3), total $total frames in $([math]::Round($secs,1))s"
           Write-Host "raw take: $((Get-Item $raw).Length) bytes"
-          python scripts/step_frames.py $raw $w $hh $total frames
-          ffmpeg -y -v error -framerate 30 -i frames/f%04d.png -c:v libx264 -preset veryfast -crf 16 -pix_fmt yuv420p -fps_mode cfr -r 30 take-raw.mp4 2>&1 | Select-Object -Last 2
+          # every frame was grabbed at its own 1/30s step, so the raw file is already a true
+          # 30fps sequence: encode it straight, no interpolation and no duplicated frames
+          ffmpeg -y -v error -f rawvideo -pixel_format bgra -video_size "${w}x${hh}" -framerate 30 -i $raw -c:v libx264 -preset veryfast -crf 16 -pix_fmt yuv420p -fps_mode cfr -r 30 take-raw.mp4 2>&1 | Select-Object -Last 2
           if (-not (Test-Path take-raw.mp4)) { throw "the fixed-step take was not encoded" }
           Copy-Item take-raw.mp4 launcher-take.mp4 -Force
           if (Test-Path launcher-take.mp4) { Write-Host "launcher-take.mp4 $((Get-Item launcher-take.mp4).Length) bytes" } else { Write-Host "::warning::launcher take was not written" }
