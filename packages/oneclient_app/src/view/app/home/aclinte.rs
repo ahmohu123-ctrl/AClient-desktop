@@ -10,7 +10,9 @@
 //! are ordinary Freya elements so they use the real font and the real instance data.
 
 use std::cell::{Cell, RefCell};
+use std::io::Write as _;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use bytes::Bytes;
@@ -99,6 +101,9 @@ fn ei(t: f32) -> f32 {
 fn eio(t: f32) -> f32 {
     t * t * (3. - 2. * t)
 }
+
+/// Frames this window actually painted, for the capture diagnostics.
+static PAINTS: AtomicU64 = AtomicU64::new(0);
 
 struct MarkPose {
     r: f32,
@@ -258,6 +263,11 @@ impl Component for AClinteHome {
                         .ok()
                         .and_then(|v| v.parse::<u64>().ok())
                         .filter(|hz| (10..=240).contains(hz));
+                    // ACLINTE_FRAME_LOG=<file> writes how many times the loop ticked and how
+                    // many frames the window actually painted, once a second. Diagnostics only.
+                    let log_path = std::env::var("ACLINTE_FRAME_LOG").ok();
+                    let mut last_report = Instant::now();
+                    let mut ticks = 0u64;
                     loop {
                         match hz {
                             Some(hz) => {
@@ -269,6 +279,21 @@ impl Component for AClinteHome {
                             .get()
                             .map(|s| s.elapsed().as_secs_f32())
                             .unwrap_or(0.);
+                        ticks += 1;
+                        if let Some(path) = log_path.as_ref()
+                            && last_report.elapsed().as_secs_f32() >= 1.
+                        {
+                            let paints = PAINTS.swap(0, Ordering::Relaxed);
+                            if let Ok(mut file) = std::fs::OpenOptions::new()
+                                .create(true)
+                                .append(true)
+                                .open(path)
+                            {
+                                let _ = writeln!(file, "{:.1}s ticks={ticks} paints={paints}", t);
+                            }
+                            ticks = 0;
+                            last_report = Instant::now();
+                        }
                         clock.set(t);
                         let (_, ft) = fades(t);
                         if (*text_alpha.peek() - ft).abs() > 0.01 {
@@ -361,6 +386,7 @@ impl Component for AClinteHome {
                 if start.get().is_none() {
                     start.set(Some(Instant::now()));
                 }
+                PAINTS.fetch_add(1, Ordering::Relaxed);
                 let t = clock.get();
                 let (fb, ft) = fades(t);
                 let mut images = images.borrow_mut();
