@@ -314,9 +314,9 @@ jobs:
           $s = [Math]::Min($w / 1440.0, $hh / 900.0)
           $ox = ($w - 1440.0 * $s) / 2.0
           $oy = ($hh - 900.0 * $s) / 2.0
-          # PLAY sits at 719.5,415 of the 1440x900 design, measured off the 1440x900 capture
+          # PLAY sits at 719.5,392 of the 1440x900 design, measured off the 1440x900 capture
           $tx = [int]($ox + 1440.0 * $s * 0.49965)
-          $ty = [int]($oy + 900.0 * $s * 0.46111)
+          $ty = [int]($oy + 900.0 * $s * 0.43556)
           $sx = [int]($w * 0.82)
           $sy = [int]($hh * 0.78)
           $sw = [Diagnostics.Stopwatch]::StartNew()
