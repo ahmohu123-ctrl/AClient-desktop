@@ -252,8 +252,21 @@ impl Component for AClinteHome {
                 spawn(async move {
                     let ticker = RenderingTicker::get();
                     let window = Platform::get().current_window();
+                    // A capture can drive its own cadence. On a headless runner the compositor's
+                    // frame callback arrives a few times a second, which turns the intro into a
+                    // slideshow; ACLINTE_FRAME_HZ paces the loop with a timer instead. Nothing
+                    // changes unless it is set.
+                    let hz = std::env::var("ACLINTE_FRAME_HZ")
+                        .ok()
+                        .and_then(|v| v.parse::<u64>().ok())
+                        .filter(|hz| (10..=240).contains(hz));
                     loop {
-                        ticker.tick().await;
+                        match hz {
+                            Some(hz) => {
+                                tokio::time::sleep(std::time::Duration::from_millis(1000 / hz)).await
+                            }
+                            None => ticker.tick().await,
+                        }
                         let t = start
                             .get()
                             .map(|s| s.elapsed().as_secs_f32())
