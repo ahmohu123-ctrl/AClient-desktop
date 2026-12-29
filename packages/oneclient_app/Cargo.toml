@@ -18,6 +18,7 @@ path = "src/main.rs"
 default = []
 
 [dependencies]
+rodio.workspace = true
 oneclient_auth.workspace = true
 oneclient_cli.workspace = true
 oneclient_cluster.workspace = true

@@ -32,8 +32,9 @@ use crate::AppAssets;
 use crate::components::{HomeStack, Icon, IconType, use_microsoft_login};
 use crate::hooks::{
     cluster_content_items, settled_or_loading, use_active_cluster_id, use_cluster_content,
-    use_clusters, use_dispatch, use_game_snapshot, use_launcher,
+    use_clusters, use_dispatch, use_game_snapshot, use_launcher, use_settings_snapshot,
 };
+use crate::sound::{self, Cue};
 use crate::utils::sort_clusters_for_home;
 use crate::view::app::{folder_in_use, launch_button_state, launch_syncing};
 
@@ -290,6 +291,10 @@ pub struct AClinteHome;
 
 impl Component for AClinteHome {
     fn render(&self) -> impl IntoElement {
+        // the settings' switch and level reach every cue through one pair of atomics
+        let settings = use_settings_snapshot().settings;
+        sound::set_level(settings.sound_enabled, settings.sound_volume);
+
         let mut viewport = use_state(|| (0f32, 0f32));
         let mut text_alpha = use_state(|| 0f32);
         let clock = use_hook(|| Rc::new(Cell::new(0f32)));
@@ -298,6 +303,8 @@ impl Component for AClinteHome {
         // window takes a moment to appear, and the mark has to be seen spinning from its
         // first visible frame.
         let start = use_hook(|| Rc::new(Cell::new(None::<Instant>)));
+        // the settle cue fires once, when the figure has finished walking in
+        let settled = use_hook(|| Rc::new(Cell::new(false)));
 
         // One frame loop for the intro and the idle spin. It writes a plain Cell that
         // the Skia layer reads, and only touches reactive state while the text is
@@ -305,6 +312,7 @@ impl Component for AClinteHome {
         use_hook({
             let clock = clock.clone();
             let start = start.clone();
+            let settled = settled.clone();
             move || {
                 spawn(async move {
                     let ticker = RenderingTicker::get();
@@ -379,6 +387,10 @@ impl Component for AClinteHome {
                             last_report = Instant::now();
                         }
                         clock.set(t);
+                        if t >= CHAR0 + CHAR_WALK && !settled.get() {
+                            settled.set(true);
+                            sound::play(Cue::Settle);
+                        }
                         let (_, ft) = fades(t);
                         if (*text_alpha.peek() - ft).abs() > 0.01 {
                             text_alpha.set(ft);
@@ -471,6 +483,7 @@ impl Component for AClinteHome {
                 };
                 if start.get().is_none() {
                     start.set(Some(Instant::now()));
+                    sound::play(Cue::Intro);
                 }
                 let paint_start = Instant::now();
                 PAINTS.fetch_add(1, Ordering::Relaxed);
@@ -650,6 +663,7 @@ impl Component for AClinteHome {
                 .on_pointer_down(move |_| play_down.set(true))
                 .on_global_pointer_up(move |_| play_down.set(false))
                 .on_press(move |_| {
+                    sound::play(Cue::Play);
                     if play_enabled && cluster_id >= 0 {
                         play_dispatch.launch_cluster(cluster_id);
                     }
@@ -1047,7 +1061,12 @@ fn mod_list(ox: f32, oy: f32, s: f32, mods: &[(String, String)]) -> impl IntoEle
                         .fill(Color::from_argb(if lit { 58 } else { 17 }, 255, 255, 255))
                         .width(1. * s),
                 )
-                .on_pointer_enter(move |_| hovered.set(Some(i)))
+                .on_pointer_enter(move |_| {
+                    if *hovered.peek() != Some(i) {
+                        sound::play(Cue::Hover);
+                    }
+                    hovered.set(Some(i))
+                })
                 .on_pointer_leave(move |_| {
                     if *hovered.peek() == Some(i) {
                         hovered.set(None);

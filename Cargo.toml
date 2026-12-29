@@ -19,6 +19,8 @@ rust-version = "1.97"
 version = "2.16.1"
 
 [workspace.dependencies]
+# the launcher's own sound: four cues, decoded once, mixed off the UI thread
+rodio = { version = "0.23", default-features = false, features = ["playback", "wav"] }
 # core
 oneclient_auth = {path = "./packages/oneclient_auth"}
 oneclient_cli = {path = "./packages/oneclient_cli"}
