@@ -1,0 +1,481 @@
+name: AClinte Windows build
+
+on:
+  push:
+    branches: [fork-base]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Build the installer and publish it as a release"
+        type: boolean
+        default: false
+
+# One build at a time, and a new push waits rather than cancelling: the Skia compile is
+# the long pole, so cancelling it throws away the only thing that was costing time.
+concurrency:
+  group: aclinte-windows
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      # Freya draws through Skia, and skia-bindings compiles Skia itself: that needs
+      # LLVM and a long first build. This step is the one that decides whether the fork
+      # builds on Windows at all, so its log is what to read if the job stops here.
+      - name: Install LLVM for skia-bindings
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          choco install llvm --no-progress -y
+          echo "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+
+      - name: Put the display at 1920x1080
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms
+          $before = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          Write-Host "Display before: $($before.Width)x$($before.Height)"
+          Add-Type -TypeDefinition @"
+          using System;
+          using System.Runtime.InteropServices;
+          public class AClinteDisplay {
+            [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
+            public struct DEVMODE {
+              [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+              public short dmSpecVersion;
+              public short dmDriverVersion;
+              public short dmSize;
+              public short dmDriverExtra;
+              public int dmFields;
+              public int dmPositionX;
+              public int dmPositionY;
+              public int dmDisplayOrientation;
+              public int dmDisplayFixedOutput;
+              public short dmColor;
+              public short dmDuplex;
+              public short dmYResolution;
+              public short dmTTOption;
+              public short dmCollate;
+              [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+              public short dmLogPixels;
+              public int dmBitsPerPel;
+              public int dmPelsWidth;
+              public int dmPelsHeight;
+              public int dmDisplayFlags;
+              public int dmDisplayFrequency;
+              public int dmICMMethod;
+              public int dmICMIntent;
+              public int dmMediaType;
+              public int dmDitherType;
+              public int dmReserved1;
+              public int dmReserved2;
+              public int dmPanningWidth;
+              public int dmPanningHeight;
+            }
+            [DllImport("user32.dll", CharSet = CharSet.Ansi)]
+            public static extern int EnumDisplaySettings(string deviceName, int modeNum, ref DEVMODE devMode);
+            [DllImport("user32.dll", CharSet = CharSet.Ansi)]
+            public static extern int ChangeDisplaySettings(ref DEVMODE devMode, int flags);
+            public static string Set(int width, int height) {
+              DEVMODE mode = new DEVMODE();
+              mode.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+              int best = -1;
+              for (int i = 0; EnumDisplaySettings(null, i, ref mode) != 0; i++) {
+                if (mode.dmPelsWidth == width && mode.dmPelsHeight == height) { best = i; }
+              }
+              if (best < 0) { return "no " + width + "x" + height + " mode on this display"; }
+              mode = new DEVMODE();
+              mode.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+              EnumDisplaySettings(null, best, ref mode);
+              int result = ChangeDisplaySettings(ref mode, 0x00000001);
+              return result == 0 ? "set " + width + "x" + height
+                                 : "ChangeDisplaySettings returned " + result;
+            }
+          }
+          "@
+          $result = [AClinteDisplay]::Set(1920, 1080)
+          Write-Host "Display change: $result"
+          Add-Type -AssemblyName System.Windows.Forms
+          $after = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          Write-Host "Display after: $($after.Width)x$($after.Height)"
+
+      - name: Build the launcher and its CLI
+        timeout-minutes: 60
+        run: cargo build --release -p oneclient_app -p oneclient_cli
+
+      - name: Collect the binary
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          Copy-Item target\release\AClinte.exe out\AClinte.exe -ErrorAction SilentlyContinue
+          Copy-Item target\release\aclinte-cli.exe out\aclinte-cli.exe -ErrorAction SilentlyContinue
+          if (-not (Test-Path out\AClinte.exe)) { Get-ChildItem target\release\*.exe | Select-Object Name,Length }
+          Get-ChildItem out | Format-Table Name,Length
+
+      # What a new player actually meets: the setup wizard, on a machine where nothing has
+      # been set up. It is photographed before anything configures the launcher, because the
+      # app's own first screen is the one nobody on the team ever sees twice.
+      - name: Photograph the first run
+        timeout-minutes: 20
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -AssemblyName System.Drawing
+          Add-Type -TypeDefinition @"
+          using System;
+          using System.Runtime.InteropServices;
+          public class Win2 {
+            [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, int e);
+            public static void Click(int x, int y) {
+              SetCursorPos(x, y);
+              System.Threading.Thread.Sleep(120);
+              mouse_event(0x0002, 0, 0, 0, 0);
+              mouse_event(0x0004, 0, 0, 0, 0);
+            }
+          }
+          "@
+
+          Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
+
+          # A player who already plays has worlds in %APPDATA%\.minecraft. A fake one is put
+          # there so the wizard's offer to bring them over is photographed instead of assumed.
+          $saves = Join-Path $env:APPDATA ".minecraft\saves\Survival"
+          New-Item -ItemType Directory -Force -Path $saves | Out-Null
+          Set-Content -Path (Join-Path $saves "level.dat") -Value "seeded by the build"
+          Write-Host "seeded a vanilla save at $saves"
+
+          $exe = Resolve-Path out\AClinte.exe
+          $app = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 40
+          if ($app.HasExited) { Diagnose "AClinte exited with code $($app.ExitCode) on a fresh machine"; throw "AClinte exited with code $($app.ExitCode) on a fresh machine" }
+          $handle = (Get-Process -Id $app.Id).MainWindowHandle
+          if ($handle -eq 0) { throw "AClinte started but opened no window" }
+          [Win2]::ShowWindow($handle, 9) | Out-Null
+          [Win2]::SetWindowPos($handle, [IntPtr]::Zero, 0, 0, 1600, 900, 0x0040) | Out-Null
+          [Win2]::SetForegroundWindow($handle) | Out-Null
+          Start-Sleep -Seconds 4
+
+          $rect = New-Object Win2+RECT
+          [Win2]::GetWindowRect($handle, [ref]$rect) | Out-Null
+          $w = $rect.Right - $rect.Left
+          $h = $rect.Bottom - $rect.Top
+          Write-Host "wizard window: $($rect.Left),$($rect.Top) ${w}x${h}"
+
+          function Shoot($name) {
+            $bmp = New-Object System.Drawing.Bitmap $w, $h
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($rect.Left, $rect.Top, 0, 0, (New-Object System.Drawing.Size $w, $h))
+            $bmp.Save("$PWD\$name.png", [System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose(); $bmp.Dispose()
+            Write-Host "shot $name"
+          }
+
+          function Diagnose($why) {
+            Write-Host "== $why"
+            $data = "$env:APPDATA\AClinte\AClinte"
+            if (Test-Path $data) {
+              Get-ChildItem $data -Recurse -Include *.log -ErrorAction SilentlyContinue |
+                Sort-Object LastWriteTime | Select-Object -Last 1 |
+                ForEach-Object { Write-Host "log: $($_.FullName)"; Get-Content $_.FullName -Tail 80 }
+              Get-ChildItem $data -Recurse -Include *.txt -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -match "crash|error" } |
+                ForEach-Object { Write-Host "file: $($_.FullName)"; Get-Content $_.FullName -Tail 40 }
+            } else {
+              Write-Host "no data folder at $data"
+            }
+            # Whatever is on the screen at that moment, so a dialog is not missed
+            $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen(0, 0, 0, 0, (New-Object System.Drawing.Size $screen.Width, $screen.Height))
+            $bmp.Save("$PWD\aclinte-desktop.png", [System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose(); $bmp.Dispose()
+            Write-Host "shot aclinte-desktop"
+          }
+
+          Shoot "aclinte-firstrun-01"
+          # The wizard's way forward is its primary button in the bottom right corner; the
+          # steps are photographed as it moves, and any frame that is not a step is dropped.
+          foreach ($i in 2..7) {
+            [Win2]::Click($rect.Right - 120, $rect.Bottom - 56)
+            Start-Sleep -Seconds 6
+            Shoot ("aclinte-firstrun-0" + $i)
+          }
+
+          # The account step waits for an account, so a machine clicking Next stops there. The
+          # step offers a name for offline play under the sign-in button: the field sits left of
+          # that row and the button that accepts it sits beside it. After that the walk goes on
+          # through the cluster step and the summary and into the launcher.
+          [Win2]::Click($rect.Left + [int]($w * 0.581), $rect.Top + [int]($h * 0.627))
+          Start-Sleep -Milliseconds 600
+          [System.Windows.Forms.SendKeys]::SendWait("Ahmed")
+          Start-Sleep -Seconds 1
+          Shoot "aclinte-firstrun-08"
+          [Win2]::Click($rect.Left + [int]($w * 0.686), $rect.Top + [int]($h * 0.627))
+          Start-Sleep -Seconds 5
+          Shoot "aclinte-firstrun-09"
+          # The cluster step and the summary, then the summary again on a longer beat: the
+          # summary sets the cluster up before it lets anyone finish, and the setup is the
+          # slowest thing in the wizard. Each frame is one more try.
+          foreach ($i in 10..11) {
+            [Win2]::Click($rect.Right - 120, $rect.Bottom - 56)
+            Start-Sleep -Seconds 10
+            Shoot ("aclinte-firstrun-" + $i)
+          }
+          foreach ($i in 12..17) {
+            [Win2]::Click($rect.Right - 120, $rect.Bottom - 56)
+            Start-Sleep -Seconds 25
+            Shoot ("aclinte-firstrun-" + $i)
+          }
+
+          Get-Process -Id $app.Id -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 3
+
+          # The wizard left a half-set-up profile behind; it is cleared so the launch proof and
+          # the screens start from the same clean machine the wizard did.
+          # Roaming is where the launcher keeps its settings; Local is where older builds did.
+          foreach ($dir in @("$env:APPDATA\AClinte\AClinte", "$env:APPDATA\Polyfrost\AClinte",
+                             "$env:LOCALAPPDATA\AClinte\AClinte", "$env:LOCALAPPDATA\Polyfrost\AClinte")) {
+            if (Test-Path $dir) { Remove-Item -Recurse -Force $dir; Write-Host "cleared $dir" }
+          }
+
+      # The promise is one button into a running game, so the launch path is exercised for
+      # real here: an offline account, a real Minecraft version, a real install and launch.
+      # It is allowed to fail so the screens are still photographed, and every word of it
+      # is kept in out\launch-proof.log so a failure can be read instead of guessed at.
+      - name: Prove the launch path
+        shell: pwsh
+        continue-on-error: true
+        timeout-minutes: 30
+        run: |
+          $log = Join-Path $PWD "out\launch-proof.log"
+          function Say($text) { $text | Tee-Object -FilePath $log -Append }
+          $cli = Resolve-Path out\aclinte-cli.exe
+
+          Say "== set the launcher up, as a player would on the first run"
+          Say ((& $cli setup --accept-terms --skip-import --skip-login 2>&1) -join "`n")
+          Say "exit: $LASTEXITCODE"
+
+          Say "== offline account"
+          Say ((& $cli account login --offline Ahmed 2>&1) -join "`n")
+          Say "exit: $LASTEXITCODE"
+          Say ((& $cli account list 2>&1) -join "`n")
+
+          Say "== clusters after setup"
+          Say ((& $cli clusters list 2>&1) -join "`n")
+
+          Say "== launch the cluster the first run made"
+          Say ((& $cli clusters launch --last --detach 2>&1) -join "`n")
+          Say "exit: $LASTEXITCODE"
+
+          Start-Sleep -Seconds 30
+          Say "== running games"
+          Say ((& $cli ps 2>&1) -join "`n")
+
+          # The game starts and then is gone on a runner with no GPU. Its own log says why,
+          # and that is the difference between a cause and a guess.
+          Say "== the game's own log"
+          $latest = Get-ChildItem "$env:APPDATA\AClinte" -Recurse -Include latest.log, "*.log" -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime | Select-Object -Last 1
+          if ($latest) {
+            Say "log: $($latest.FullName)"
+            Say ((Get-Content $latest.FullName -Tail 60) -join "`n")
+          } else {
+            Say "no game log found"
+          }
+          Say "== crash reports"
+          $crash = Get-ChildItem "$env:APPDATA\AClinte" -Recurse -Include "crash-*.txt" -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime | Select-Object -Last 1
+          if ($crash) { Say "crash: $($crash.FullName)"; Say ((Get-Content $crash.FullName -Tail 40) -join "`n") } else { Say "no crash report" }
+
+          & $cli clusters stop --all 2>&1 | Out-Null
+
+      # The rule he set: nothing of their in-game side reaches a player by any path. The mods
+      # folder is the thing that cannot be argued with - if a jar of theirs is in it, this
+      # build is not shippable, whatever the code says it decided.
+      - name: No jar of theirs reaches the game
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $banned = 'oneconfig','polyplus','polycompose','eclipseui','ukulib','ukus-armor-hud',
+                    'vanillahud','polydium','ixeris','evergreenhud'
+          $dirs = Get-ChildItem "$env:APPDATA\AClinte" -Recurse -Directory -Filter mods -ErrorAction SilentlyContinue
+          $found = @()
+          foreach ($dir in $dirs) {
+            foreach ($jar in Get-ChildItem $dir.FullName -Filter *.jar -ErrorAction SilentlyContinue) {
+              $name = $jar.Name.ToLower()
+              foreach ($needle in $banned) {
+                if ($name.Contains($needle)) { $found += $jar.FullName }
+              }
+            }
+          }
+          Write-Host "checked $($dirs.Count) mods folder(s)"
+          # The install path logs one line per bundle file with the decision and the reason.
+          # It goes to the app's own log, not to this console, so it is read from there.
+          $decisions = Get-ChildItem "$env:APPDATA\AClinte" -Recurse -Filter "bundle-decisions.log" -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+          if ($decisions) {
+            Write-Host "decisions file: $($decisions.FullName)"
+            $lines = Get-Content $decisions.FullName -ErrorAction SilentlyContinue
+            Write-Host "bundle decisions: $($lines.Count)"
+            $lines | Where-Object { $_ -match '\tTrue\t' -or $_ -match 'polyplus|oneconfig|polydium|ixeris|polycompose' } |
+              Select-Object -First 200 | ForEach-Object { Write-Host "  $_" }
+          } else {
+            Write-Host "no bundle decisions file - the install path never asked the rule"
+          }
+
+          if ($found.Count -gt 0) {
+            Write-Host "::error::a jar of theirs reached the game"
+            $found | ForEach-Object { Write-Host "  $_" }
+            exit 1
+          }
+          Write-Host "no jar of theirs in any instance"
+
+
+      # The picture has to be of the real app, so the app is started here and the screen
+      # is captured, not drawn anywhere else. First run shows the setup wizard, which is
+      # what a player sees first, so that is the honest first frame.
+      # The pictures have to be of the real app, so the app is started and its own window
+      # is captured, screen by screen. The window rect is read from the OS rather than
+      # assumed, and every click is placed as a fraction of that rect, so the same script
+      # works whatever size the window opens at.
+      - name: Run it and photograph its screens
+        timeout-minutes: 25
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -AssemblyName System.Drawing
+          Add-Type -TypeDefinition @"
+          using System;
+          using System.Runtime.InteropServices;
+          public class Win {
+            [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, int e);
+            public static void Click(int x, int y) {
+              SetCursorPos(x, y);
+              System.Threading.Thread.Sleep(120);
+              mouse_event(0x0002, 0, 0, 0, 0);
+              mouse_event(0x0004, 0, 0, 0, 0);
+            }
+          }
+          "@
+
+          # No taskbar in the picture: the shell is stopped for the capture, which is
+          # fine on a disposable runner, and the window then owns the whole screen.
+          Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
+
+          $cli = Resolve-Path out\aclinte-cli.exe
+          & $cli setup --accept-terms --skip-import --skip-login
+          Write-Host "setup exit: $LASTEXITCODE"
+
+          $exe = Resolve-Path out\AClinte.exe
+          $app = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 35
+          if ($app.HasExited) {
+            $data = "$env:APPDATA\AClinte\AClinte"
+            if (Test-Path $data) {
+              Get-ChildItem $data -Recurse -Include *.log -ErrorAction SilentlyContinue |
+                Sort-Object LastWriteTime | Select-Object -Last 1 |
+                ForEach-Object { Write-Host "log: $($_.FullName)"; Get-Content $_.FullName -Tail 80 }
+            } else { Write-Host "no data folder at $data" }
+            throw "AClinte exited with code $($app.ExitCode) on first run"
+          }
+
+          $handle = (Get-Process -Id $app.Id).MainWindowHandle
+          if ($handle -eq 0) { throw "AClinte started but opened no window" }
+          # ShowWindow(MAXIMIZE) is a request the app can ignore, and it did: the frames came
+          # out at the window's own size with the desktop showing around them. The window is
+          # placed at a size we choose instead, so the layout inside it is the same every run.
+          [Win]::ShowWindow($handle, 9) | Out-Null
+          [Win]::SetWindowPos($handle, [IntPtr]::Zero, 0, 0, 1600, 900, 0x0040) | Out-Null
+          [Win]::SetForegroundWindow($handle) | Out-Null
+          Start-Sleep -Seconds 4
+
+          $rect = New-Object Win+RECT
+          [Win]::GetWindowRect($handle, [ref]$rect) | Out-Null
+          $w = $rect.Right - $rect.Left
+          $h = $rect.Bottom - $rect.Top
+          Write-Host "window: $($rect.Left),$($rect.Top) ${w}x${h}"
+
+          function Shoot($name) {
+            $bmp = New-Object System.Drawing.Bitmap $w, $h
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($rect.Left, $rect.Top, 0, 0, (New-Object System.Drawing.Size $w, $h))
+            $bmp.Save("$PWD\$name.png", [System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose(); $bmp.Dispose()
+            Write-Host "shot $name"
+          }
+
+          Shoot "aclinte-01-first-screen"
+
+          # The nav is a centred row, so its items are placed in pixels from the middle of the
+          # window at the row's height, not as fractions of a width that changes. The numbers
+          # are read off a real frame of the app (Versions at 1457x788): Home -117, Versions
+          # -44, Browse +35, Wardrobe +118 from centre, 36 pixels down.
+          # The nav is a centred row whose items move when an item is added or removed, so the
+          # capture walks a sweep of positions across the row and names each frame after the
+          # offset it was taken at. The frames that are the screens they claim are then picked
+          # out of the sweep, instead of guessing one position and hoping.
+          $navY = $rect.Top + 36
+          $mid = $rect.Left + [int]($w / 2)
+          foreach ($o in @(-230, -190, -150, -110, -70, -30, 10, 50, 90, 130)) {
+            [Win]::Click($mid + $o, $navY)
+            Start-Sleep -Seconds 5
+            Shoot ("aclinte-nav" + $(if ($o -lt 0) { "$o" } else { "+$o" }))
+          }
+
+          # The settings gear sits at the right of the same row.
+          foreach ($o in @(180, 215, 250)) {
+            [Win]::Click($rect.Right - $o, $navY)
+            Start-Sleep -Seconds 6
+            Shoot "aclinte-gear-$o"
+          }
+
+          Get-Process -Id $app.Id -ErrorAction SilentlyContinue | Stop-Process -Force
+
+      # The installer, only when a release is asked for: it is the thing he runs on his own
+      # machine, and his machine has the graphics card the runner does not.
+      - name: Package the installer
+        timeout-minutes: 20
+        if: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') }}
+        shell: pwsh
+        run: |
+          cargo install cargo-packager --locked
+          cargo packager --release -p oneclient_app --formats nsis
+          Get-ChildItem target\release -Recurse -Include *setup.exe | ForEach-Object { Write-Host $_.FullName; Write-Host $_.Length }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aclinte-windows
+          path: |
+            out
+            aclinte-*.png
+            target/release/**/*setup.exe
+          if-no-files-found: warn

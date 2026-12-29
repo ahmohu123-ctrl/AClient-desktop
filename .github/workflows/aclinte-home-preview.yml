@@ -1,0 +1,339 @@
+name: AClinte home preview
+
+# Builds the launcher with the approved home screen, runs it on a real desktop session,
+# screenshots the home window at the mockup's 1440x900 and measures the difference
+# against the approved mockup. No GPU machine needed.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: aclinte-home-preview
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      # Freya draws through Skia and skia-bindings compiles Skia itself.
+      - name: Install LLVM for skia-bindings
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          choco install llvm --no-progress -y
+          echo "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+
+      - name: Install ffmpeg for the screen recording
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          choco install ffmpeg --no-progress -y
+          ffmpeg -version | Select-Object -First 1
+
+      - name: Build the launcher (debug, no installer)
+        timeout-minutes: 60
+        run: cargo build -p oneclient_app
+
+      - name: Put the display at 1440x900
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms
+          $before = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          Write-Host "Display before: $($before.Width)x$($before.Height)"
+          Add-Type -TypeDefinition @"
+          using System;
+          using System.Runtime.InteropServices;
+          public class AClinteDisplay {
+            [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
+            public struct DEVMODE {
+              [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+              public short dmSpecVersion;
+              public short dmDriverVersion;
+              public short dmSize;
+              public short dmDriverExtra;
+              public int dmFields;
+              public int dmPositionX;
+              public int dmPositionY;
+              public int dmDisplayOrientation;
+              public int dmDisplayFixedOutput;
+              public short dmColor;
+              public short dmDuplex;
+              public short dmYResolution;
+              public short dmTTOption;
+              public short dmCollate;
+              [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+              public short dmLogPixels;
+              public int dmBitsPerPel;
+              public int dmPelsWidth;
+              public int dmPelsHeight;
+              public int dmDisplayFlags;
+              public int dmDisplayFrequency;
+              public int dmICMMethod;
+              public int dmICMIntent;
+              public int dmMediaType;
+              public int dmDitherType;
+              public int dmReserved1;
+              public int dmReserved2;
+              public int dmPanningWidth;
+              public int dmPanningHeight;
+            }
+            [DllImport("user32.dll", CharSet = CharSet.Ansi)]
+            public static extern int EnumDisplaySettings(string deviceName, int modeNum, ref DEVMODE devMode);
+            [DllImport("user32.dll", CharSet = CharSet.Ansi)]
+            public static extern int ChangeDisplaySettings(ref DEVMODE devMode, int flags);
+            public static string Set(int width, int height) {
+              DEVMODE mode = new DEVMODE();
+              mode.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+              int best = -1;
+              for (int i = 0; EnumDisplaySettings(null, i, ref mode) != 0; i++) {
+                if (mode.dmPelsWidth == width && mode.dmPelsHeight == height) { best = i; }
+              }
+              if (best < 0) { return "no " + width + "x" + height + " mode on this display"; }
+              mode = new DEVMODE();
+              mode.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+              EnumDisplaySettings(null, best, ref mode);
+              int result = ChangeDisplaySettings(ref mode, 0x00000001);
+              return result == 0 ? "set " + width + "x" + height
+                                 : "ChangeDisplaySettings returned " + result;
+            }
+          }
+          "@
+          $result = [AClinteDisplay]::Set(1440, 900)
+          Write-Host "Display change: $result"
+          Add-Type -AssemblyName System.Windows.Forms
+          $after = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          Write-Host "Display after: $($after.Width)x$($after.Height)"
+
+      - name: First run to create the data folder
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $p = Start-Process -FilePath "target\debug\AClinte.exe" -PassThru
+          Start-Sleep -Seconds 25
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          $dir = Join-Path $env:APPDATA "AClinte\AClinte-dev"
+          Write-Host "data dir: $dir"
+          Get-ChildItem $dir -ErrorAction SilentlyContinue | Select-Object Name
+
+      - name: Skip onboarding
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:APPDATA "AClinte\AClinte-dev"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $json = '{"seen_onboarding":true,"accepted_tos_version":999,"accepted_privacy_version":999,"declined_tos":false,"start_maximized":false}'
+          Set-Content -Path (Join-Path $dir "settings.json") -Value $json -Encoding utf8
+          Write-Host "wrote settings.json to $dir"
+
+      - name: Run it and screenshot 1440x900, 1200x800 and 1920x1080
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type @"
+          using System;
+          using System.Runtime.InteropServices;
+          public class Shot {
+            [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
+            public struct DEVMODE {
+              [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+              public short dmSpecVersion; public short dmDriverVersion; public short dmSize; public short dmDriverExtra;
+              public int dmFields; public int dmPositionX; public int dmPositionY; public int dmDisplayOrientation; public int dmDisplayFixedOutput;
+              public short dmColor; public short dmDuplex; public short dmYResolution; public short dmTTOption; public short dmCollate;
+              [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+              public short dmLogPixels; public int dmBitsPerPel; public int dmPelsWidth; public int dmPelsHeight;
+              public int dmDisplayFlags; public int dmDisplayFrequency; public int dmICMMethod; public int dmICMIntent;
+              public int dmMediaType; public int dmDitherType; public int dmReserved1; public int dmReserved2;
+              public int dmPanningWidth; public int dmPanningHeight;
+            }
+            [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+            [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+            [DllImport("user32.dll", CharSet = CharSet.Ansi)] public static extern int EnumDisplaySettings(string d, int n, ref DEVMODE m);
+            [DllImport("user32.dll", CharSet = CharSet.Ansi)] public static extern int ChangeDisplaySettings(ref DEVMODE m, int f);
+            [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool repaint);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+            [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+            public static string Set(int width, int height) {
+              DEVMODE mode = new DEVMODE();
+              mode.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+              int best = -1;
+              for (int i = 0; EnumDisplaySettings(null, i, ref mode) != 0; i++) {
+                if (mode.dmPelsWidth == width && mode.dmPelsHeight == height) { best = i; }
+              }
+              if (best < 0) { return "no " + width + "x" + height + " mode"; }
+              mode = new DEVMODE();
+              mode.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+              EnumDisplaySettings(null, best, ref mode);
+              int r = ChangeDisplaySettings(ref mode, 0x00000001);
+              return r == 0 ? "set " + width + "x" + height : "ChangeDisplaySettings " + r;
+            }
+          }
+          "@
+          function Shot([IntPtr]$h, [string]$name) {
+            Start-Sleep -Seconds 10
+            $r = New-Object Shot+RECT
+            [void][Shot]::GetClientRect($h, [ref]$r)
+            $pt = New-Object Shot+POINT
+            [void][Shot]::ClientToScreen($h, [ref]$pt)
+            $w = $r.Right - $r.Left
+            $hh = $r.Bottom - $r.Top
+            Write-Host "client rect for $name : ${w}x${hh} at $($pt.X),$($pt.Y)"
+            $bmp = New-Object System.Drawing.Bitmap $w, $hh
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($pt.X, $pt.Y, 0, 0, (New-Object System.Drawing.Size $w, $hh))
+            $bmp.Save("$PWD\$name", [System.Drawing.Imaging.ImageFormat]::Png)
+            Write-Host "saved $name"
+          }
+          Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 3
+          Write-Host "display: $([Shot]::Set(1440,900))"
+          $env:ACLINTE_HOME_DEMO = "1"
+          $p = Start-Process -FilePath "target\debug\AClinte.exe" -PassThru
+          Start-Sleep -Seconds 30
+          $p.Refresh()
+          $h1 = $p.MainWindowHandle
+          if ($h1 -eq [IntPtr]::Zero) { throw "no main window handle" }
+          [void][Shot]::SetForegroundWindow($h1)
+          Shot $h1 "home-1440x900.png"
+
+          $ff = Start-Process -FilePath "ffmpeg" -ArgumentList @(
+            '-y','-f','gdigrab','-framerate','15','-video_size','1440x900','-i','desktop',
+            '-t','10','-pix_fmt','yuv420p','home.mp4'
+          ) -PassThru -NoNewWindow
+          $ff.WaitForExit()
+          if (Test-Path home.mp4) { Write-Host "recorded home.mp4 $((Get-Item home.mp4).Length) bytes" } else { Write-Host "::warning::no recording was written" }
+
+          [void][Shot]::ShowWindow($h1, 9)
+          [void][Shot]::MoveWindow($h1, 0, 0, 1200, 800, $true)
+          [void][Shot]::SetForegroundWindow($h1)
+          Shot $h1 "home-1200x800.png"
+
+          Write-Host "display: $([Shot]::Set(1920,1080))"
+          [void][Shot]::ShowWindow($h1, 9)
+          [void][Shot]::MoveWindow($h1, 0, 0, 1920, 1080, $true)
+          [void][Shot]::SetForegroundWindow($h1)
+          Shot $h1 "home-1920x1080.png"
+
+          $diag = Join-Path $env:TEMP "aclinte-home-diag.txt"
+          if (Test-Path $diag) { Write-Host "character diag: $(Get-Content $diag -Raw)" } else { Write-Host "character diag: file not written" }
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+
+      - name: Record the launcher take (opening, intro, home, PLAY)
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type @"
+          using System;
+          using System.Runtime.InteropServices;
+          public class Take {
+            [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+            [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+            [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, IntPtr e);
+            public static void Click() {
+              mouse_event(0x0002, 0, 0, 0, IntPtr.Zero);
+              System.Threading.Thread.Sleep(80);
+              mouse_event(0x0004, 0, 0, 0, IntPtr.Zero);
+            }
+          }
+          "@
+          Get-Process AClinte -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          # no toast can land in the middle of the take
+          $notif = "HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications"
+          if (-not (Test-Path $notif)) { New-Item -Path $notif -Force | Out-Null }
+          Set-ItemProperty -Path $notif -Name ToastEnabled -Value 0 -Type DWord
+          Start-Sleep -Seconds 2
+          $ff = Start-Process -FilePath "ffmpeg" -ArgumentList @(
+            '-y','-f','gdigrab','-framerate','30','-video_size','1440x900','-i','desktop',
+            '-t','20','-pix_fmt','yuv420p','take-raw.mp4'
+          ) -PassThru -NoNewWindow
+          Start-Sleep -Seconds 1
+          $env:ACLINTE_HOME_DEMO = "1"
+          $env:ACLINTE_WINDOW_SIZE = "1440x810"
+          $app = Start-Process -FilePath "target\debug\AClinte.exe" -PassThru
+          Start-Sleep -Seconds 8
+          $app.Refresh()
+          $h = $app.MainWindowHandle
+          if ($h -eq [IntPtr]::Zero) { throw "no main window handle for the take" }
+          $r = New-Object Take+RECT
+          [void][Take]::GetClientRect($h, [ref]$r)
+          $pt = New-Object Take+POINT
+          [void][Take]::ClientToScreen($h, [ref]$pt)
+          $w = $r.Right - $r.Left
+          $hh = $r.Bottom - $r.Top
+          Write-Host "take window: ${w}x${hh} at $($pt.X),$($pt.Y)"
+          $s = [Math]::Min($w / 1440.0, $hh / 900.0)
+          $ox = ($w - 1440.0 * $s) / 2.0
+          $oy = ($hh - 900.0 * $s) / 2.0
+          $tx = [int]($pt.X + $ox + 720.0 * $s)
+          $ty = [int]($pt.Y + $oy + 343.0 * $s)
+          $sx = [int]($pt.X + $w * 0.82)
+          $sy = [int]($pt.Y + $hh * 0.78)
+          for ($i = 0; $i -le 30; $i++) {
+            $e = $i / 30.0
+            $x = [int]($sx + ($tx - $sx) * $e)
+            $y = [int]($sy + ($ty - $sy) * $e)
+            [void][Take]::SetCursorPos($x, $y)
+            Start-Sleep -Milliseconds 25
+          }
+          Start-Sleep -Milliseconds 400
+          [Take]::Click()
+          Start-Sleep -Seconds 3
+          $ff.WaitForExit()
+          Write-Host "raw take: $((Get-Item take-raw.mp4).Length) bytes"
+          $crop = "crop=${w}:${hh}:$($pt.X):$($pt.Y)"
+          ffmpeg -y -i take-raw.mp4 -vf $crop -c:v libx264 -crf 18 -preset veryfast -pix_fmt yuv420p launcher-take.mp4 2>&1 | Select-Object -Last 3
+          if (Test-Path launcher-take.mp4) { Write-Host "launcher-take.mp4 $((Get-Item launcher-take.mp4).Length) bytes" } else { Write-Host "::warning::launcher take was not written" }
+          Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
+
+      - name: Measure the difference against the approved mockup
+        shell: pwsh
+        run: |
+          pip install --quiet pillow
+          @'
+          from PIL import Image, ImageChops
+          import sys, pathlib
+          ref_p = pathlib.Path("docs/mockup-reference-1440x900.png")
+          shot_p = pathlib.Path("home-1440x900.png")
+          if not ref_p.exists():
+              print("no mockup reference committed, skipping the measurement")
+              sys.exit(0)
+          ref = Image.open(ref_p).convert("RGB")
+          shot = Image.open(shot_p).convert("RGB")
+          if shot.size != ref.size:
+              print(f"size mismatch: shot {shot.size} vs mockup {ref.size}")
+              shot = shot.resize(ref.size)
+          diff = ImageChops.difference(ref, shot)
+          px = list(diff.getdata())
+          changed = sum(1 for p in px if max(p) > 12)
+          total = len(px)
+          print(f"pixels differing by more than 12/255: {changed}/{total} = {100*changed/total:.2f}%")
+          diff.save("diff.png")
+          '@ | Set-Content -Encoding utf8 check.py
+          python check.py
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: AClinte-home-preview
+          path: |
+            home-screen.png
+            home-1440x900.png
+            home-1200x800.png
+            home-1920x1080.png
+            home.mp4
+            launcher-take.mp4
+            diff.png
+          if-no-files-found: warn
