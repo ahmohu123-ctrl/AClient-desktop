@@ -252,22 +252,24 @@ jobs:
           public class Take {
             [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
             public delegate bool EnumProc(IntPtr h, IntPtr l);
+            [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
             [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
-            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+            [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool repaint);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
             [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
             [DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow();
             [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
             [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
             [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
-            [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr wp, IntPtr lp);
-            public static IntPtr At(int x, int y) { return (IntPtr)((y << 16) | (x & 0xFFFF)); }
-            public static void Move(IntPtr h, int x, int y) { PostMessage(h, 0x0200, IntPtr.Zero, At(x, y)); }
-            public static void Press(IntPtr h, int x, int y) {
-              PostMessage(h, 0x0200, IntPtr.Zero, At(x, y));
-              System.Threading.Thread.Sleep(60);
-              PostMessage(h, 0x0201, (IntPtr)1, At(x, y));
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool SystemParametersInfo(uint a, uint b, string c, uint d);
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, IntPtr e);
+            public static void Click() {
+              mouse_event(0x0002, 0, 0, 0, IntPtr.Zero);
               System.Threading.Thread.Sleep(90);
-              PostMessage(h, 0x0202, IntPtr.Zero, At(x, y));
+              mouse_event(0x0004, 0, 0, 0, IntPtr.Zero);
             }
             public static int HideForeign(int[] keep) {
               int n = 0;
@@ -281,19 +283,63 @@ jobs:
               }, IntPtr.Zero);
               return n;
             }
+            public static string SetDisplay(int width, int height) {
+              DEVMODE mode = new DEVMODE();
+              mode.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+              int best = -1;
+              for (int i = 0; EnumDisplaySettings(null, i, ref mode) != 0; i++) {
+                if (mode.dmPelsWidth == width && mode.dmPelsHeight == height) { best = i; }
+              }
+              if (best < 0) { return "no " + width + "x" + height + " mode"; }
+              mode = new DEVMODE();
+              mode.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+              EnumDisplaySettings(null, best, ref mode);
+              int r = ChangeDisplaySettings(ref mode, 0x00000001);
+              return r == 0 ? "set " + width + "x" + height : "ChangeDisplaySettings " + r;
+            }
+            [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
+            public struct DEVMODE {
+              [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+              public short dmSpecVersion; public short dmDriverVersion; public short dmSize; public short dmDriverExtra;
+              public int dmFields; public int dmPositionX; public int dmPositionY; public int dmDisplayOrientation;
+              public int dmDisplayFixedOutput; public short dmColor; public short dmDuplex; public short dmYResolution;
+              public short dmTTOption; public short dmCollate;
+              [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+              public short dmLogPixels; public int dmBitsPerPel; public int dmPelsWidth; public int dmPelsHeight;
+              public int dmDisplayFlags; public int dmDisplayFrequency; public int dmICMMethod; public int dmICMIntent;
+              public int dmMediaType; public int dmDitherType; public int dmReserved1; public int dmReserved2;
+              public int dmPanningWidth; public int dmPanningHeight;
+            }
+            [DllImport("user32.dll", CharSet = CharSet.Ansi)] public static extern int EnumDisplaySettings(string d, int n, ref DEVMODE m);
+            [DllImport("user32.dll", CharSet = CharSet.Ansi)] public static extern int ChangeDisplaySettings(ref DEVMODE m, int f);
           }
           "@
+          [void][Take]::SetProcessDPIAware()
+          Write-Host "display: $([Take]::SetDisplay(1440,900))"
+          Start-Sleep -Seconds 2
           [void][Take]::ShowWindow([Take]::GetConsoleWindow(), 0)
+          $black = Join-Path $env:TEMP "black.bmp"
+          $bb = New-Object System.Drawing.Bitmap 64, 64
+          $gg = [System.Drawing.Graphics]::FromImage($bb)
+          $gg.Clear([System.Drawing.Color]::Black)
+          $bb.Save($black, [System.Drawing.Imaging.ImageFormat]::Bmp)
+          [void][Take]::SystemParametersInfo(20, 0, $black, 3)
           Get-Process AClinte -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
           $env:ACLINTE_HOME_DEMO = "1"
           $env:ACLINTE_WINDOW_SIZE = "1440x810"
-          # a warm-up launch: first run fetches a Java runtime and pops its own notifications,
+          # a warm-up launch: the first run fetches a Java runtime and pops its own notifications,
           # which has no business in the footage
           Write-Host "warm-up launch"
           $warm = Start-Process -FilePath "target\debug\AClinte.exe" -PassThru
-          Start-Sleep -Seconds 30
+          Start-Sleep -Seconds 35
           Get-Process AClinte -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
           Start-Sleep -Seconds 3
+          # the whole desktop is recorded at its own resolution; the frame is cut to the window
+          # afterwards, so nothing about the capture can be scaled
+          $ff = Start-Process -FilePath "ffmpeg" -ArgumentList @(
+            '-y','-f','gdigrab','-framerate','30','-i','desktop','-t','18','-pix_fmt','yuv420p','take-raw.mp4'
+          ) -PassThru -NoNewWindow
+          Start-Sleep -Seconds 1
           $app = Start-Process -FilePath "target\debug\AClinte.exe" -PassThru
           $h = [IntPtr]::Zero
           for ($i = 0; $i -lt 60; $i++) {
@@ -303,66 +349,56 @@ jobs:
             if ($h -ne [IntPtr]::Zero) { break }
           }
           if ($h -eq [IntPtr]::Zero) { throw "the app never opened a window for the take" }
-          # frames come from the window itself, so no desktop, console, toast or cursor can be in them
-          $frames = Join-Path $PWD "frames"
-          New-Item -ItemType Directory -Force -Path $frames | Out-Null
+          # the window is placed over and over for three seconds: the app centres itself on its
+          # first frames and a single MoveWindow loses that race
+          for ($i = 0; $i -lt 30; $i++) {
+            [void][Take]::MoveWindow($h, 0, 0, 1440, 810, $true)
+            [void][Take]::HideForeign(@($PID, $app.Id))
+            Start-Sleep -Milliseconds 100
+          }
+          [void][Take]::SetForegroundWindow($h)
+          $stop = (Get-Date).AddSeconds(5)
+          while ((Get-Date) -lt $stop) {
+            [void][Take]::HideForeign(@($PID, $app.Id))
+            Start-Sleep -Milliseconds 250
+          }
+          [void][Take]::MoveWindow($h, 0, 0, 1440, 810, $true)
+          $wr = New-Object Take+RECT
+          [void][Take]::GetWindowRect($h, [ref]$wr)
           $r = New-Object Take+RECT
           [void][Take]::GetClientRect($h, [ref]$r)
           $w = $r.Right - $r.Left
           $hh = $r.Bottom - $r.Top
-          Write-Host "take window: ${w}x${hh}"
+          Write-Host "take window: window rect $($wr.Left),$($wr.Top) $($wr.Right - $wr.Left)x$($wr.Bottom - $wr.Top), client ${w}x${hh}"
+          $wx = $wr.Left
+          $wy = $wr.Top
           $s = [Math]::Min($w / 1440.0, $hh / 900.0)
           $ox = ($w - 1440.0 * $s) / 2.0
           $oy = ($hh - 900.0 * $s) / 2.0
           # PLAY sits at 719.5,392 of the 1440x900 design, measured off the 1440x900 capture
-          $tx = [int]($ox + 1440.0 * $s * 0.49965)
-          $ty = [int]($oy + 900.0 * $s * 0.43556)
-          $sx = [int]($w * 0.82)
-          $sy = [int]($hh * 0.78)
-          $sw = [Diagnostics.Stopwatch]::StartNew()
-          $n = 0
-          $attempts = 0
-          $sigBefore = 0
-          while ($sw.Elapsed.TotalSeconds -lt 18.0) {
-            $bmp = New-Object System.Drawing.Bitmap $w, $hh
-            $g = [System.Drawing.Graphics]::FromImage($bmp)
-            $hdc = $g.GetHdc()
-            [void][Take]::PrintWindow($h, $hdc, 2)
-            $g.ReleaseHdc($hdc)
-            $g.Dispose()
-            $sig = 0
-            for ($x = 0; $x -lt $w; $x += 60) { for ($y = 0; $y -lt $hh; $y += 60) { $c = $bmp.GetPixel($x, $y); $sig += $c.R + $c.G + $c.B } }
-            $bmp.Save(("{0}\f{1:d4}.jpg" -f $frames, $n), [System.Drawing.Imaging.ImageFormat]::Jpeg)
-            $bmp.Dispose()
-            $n++
-            $t = $sw.Elapsed.TotalSeconds
-            if ($attempts -eq 0 -and $t -ge 9.0 -and $t -lt 10.2) {
-              $e = [Math]::Min(1.0, ($t - 9.0) / 1.0)
-              $e = $e * $e * (3 - 2 * $e)
-              [Take]::Move($h, [int]($sx + ($tx - $sx) * $e), [int]($sy + ($ty - $sy) * $e))
-            }
-            if ($attempts -eq 0 -and $t -ge 10.2) {
-              $sigBefore = $sig
-              [Take]::Press($h, $tx, $ty)
-              $attempts = 1
-              Write-Host "press 1 at $tx,$ty after $([Math]::Round($t,1)) s and $n frames"
-            } elseif ($attempts -gt 0 -and $attempts -lt 3 -and $t -ge (10.2 + 1.6 * $attempts)) {
-              if ([Math]::Abs($sig - $sigBefore) -lt 3000) {
-                $ty = $ty + 26
-                [Take]::Press($h, $tx, $ty)
-                $attempts++
-                Write-Host "press $attempts at $tx,$ty (the screen had not moved)"
-              } else {
-                $attempts = 99
-                Write-Host "PLAY took the press at $tx,$ty"
-              }
-            }
-            Start-Sleep -Milliseconds 15
+          $tx = [int]($wx + $ox + 1440.0 * $s * 0.49965)
+          $ty = [int]($wy + $oy + 900.0 * $s * 0.43556)
+          $sx = [int]($wx + $w * 0.82)
+          $sy = [int]($wy + $hh * 0.78)
+          Write-Host "PLAY at $tx,$ty (window origin $wx,$wy)"
+          for ($i = 0; $i -le 30; $i++) {
+            $e = $i / 30.0
+            $x = [int]($sx + ($tx - $sx) * $e)
+            $y = [int]($sy + ($ty - $sy) * $e)
+            [void][Take]::SetCursorPos($x, $y)
+            Start-Sleep -Milliseconds 25
           }
-          $sw.Stop()
-          $fps = [Math]::Round($n / $sw.Elapsed.TotalSeconds, 2)
-          Write-Host "captured $n frames in $([Math]::Round($sw.Elapsed.TotalSeconds,1)) s = $fps fps"
-          ffmpeg -y -framerate $fps -i "frames\f%04d.jpg" -c:v libx264 -crf 18 -preset veryfast -pix_fmt yuv420p launcher-take.mp4 2>&1 | Select-Object -Last 3
+          Start-Sleep -Milliseconds 400
+          [Take]::Click()
+          Write-Host "PLAY pressed at $tx,$ty"
+          $stop = (Get-Date).AddSeconds(5)
+          while ((Get-Date) -lt $stop) {
+            [void][Take]::HideForeign(@($PID, $app.Id))
+            Start-Sleep -Milliseconds 250
+          }
+          $ff.WaitForExit()
+          Write-Host "raw take: $((Get-Item take-raw.mp4).Length) bytes"
+          ffmpeg -y -i take-raw.mp4 -vf "crop=${w}:${hh}:$wx:$wy" -c:v libx264 -crf 18 -preset veryfast -pix_fmt yuv420p launcher-take.mp4 2>&1 | Select-Object -Last 3
           if (Test-Path launcher-take.mp4) { Write-Host "launcher-take.mp4 $((Get-Item launcher-take.mp4).Length) bytes" } else { Write-Host "::warning::launcher take was not written" }
           Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
 
