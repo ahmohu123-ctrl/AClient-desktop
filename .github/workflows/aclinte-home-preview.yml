@@ -159,8 +159,8 @@ jobs:
             [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
             [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
             [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
-            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
             [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
             [DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow();
             public static string Set(int width, int height) {
               DEVMODE mode = new DEVMODE();
@@ -255,7 +255,6 @@ jobs:
             [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
             [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
             [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
-            [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
             [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool repaint);
             [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
             [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
