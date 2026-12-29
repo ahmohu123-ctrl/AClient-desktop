@@ -252,6 +252,8 @@ jobs:
           public class Take {
             [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
             [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+            public delegate bool EnumProc(IntPtr h, IntPtr l);
+            [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
             [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
             [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
             [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
@@ -261,19 +263,63 @@ jobs:
             [DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow();
             [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool SystemParametersInfo(uint a, uint b, string c, uint d);
             [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, IntPtr e);
+            [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
+            [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+            [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
             public static void Click() {
               mouse_event(0x0002, 0, 0, 0, IntPtr.Zero);
               System.Threading.Thread.Sleep(80);
               mouse_event(0x0004, 0, 0, 0, IntPtr.Zero);
             }
+            // every window that is not ours and not the app's: the runner console, the app's own
+            // log console, notification toasts, the desktop and the taskbar all go off screen
+            public static int HideForeign(int[] keep) {
+              int n = 0;
+              EnumWindows(delegate(IntPtr h, IntPtr l) {
+                uint pid;
+                GetWindowThreadProcessId(h, out pid);
+                bool mine = false;
+                for (int i = 0; i < keep.Length; i++) { if ((uint)keep[i] == pid) { mine = true; } }
+                if (!mine && IsWindowVisible(h)) { ShowWindow(h, 0); n++; }
+                return true;
+              }, IntPtr.Zero);
+              return n;
+            }
+            public static string SetDisplay(int width, int height) {
+              DEVMODE mode = new DEVMODE();
+              mode.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+              int best = -1;
+              for (int i = 0; EnumDisplaySettings(null, i, ref mode) != 0; i++) {
+                if (mode.dmPelsWidth == width && mode.dmPelsHeight == height) { best = i; }
+              }
+              if (best < 0) { return "no " + width + "x" + height + " mode"; }
+              mode = new DEVMODE();
+              mode.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+              EnumDisplaySettings(null, best, ref mode);
+              int r = ChangeDisplaySettings(ref mode, 0x00000001);
+              return r == 0 ? "set " + width + "x" + height : "ChangeDisplaySettings " + r;
+            }
+            [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
+            public struct DEVMODE {
+              [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+              public short dmSpecVersion; public short dmDriverVersion; public short dmSize; public short dmDriverExtra;
+              public int dmFields; public int dmPositionX; public int dmPositionY; public int dmDisplayOrientation;
+              public int dmDisplayFixedOutput; public short dmColor; public short dmDuplex; public short dmYResolution;
+              public short dmTTOption; public short dmCollate;
+              [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+              public short dmLogPixels; public int dmBitsPerPel; public int dmPelsWidth; public int dmPelsHeight;
+              public int dmDisplayFlags; public int dmDisplayFrequency; public int dmICMMethod; public int dmICMIntent;
+              public int dmMediaType; public int dmDitherType; public int dmReserved1; public int dmReserved2;
+              public int dmPanningWidth; public int dmPanningHeight;
+            }
+            [DllImport("user32.dll", CharSet = CharSet.Ansi)] public static extern int EnumDisplaySettings(string d, int n, ref DEVMODE m);
+            [DllImport("user32.dll", CharSet = CharSet.Ansi)] public static extern int ChangeDisplaySettings(ref DEVMODE m, int f);
           }
           "@
-          # the take holds the app and nothing else: console, toasts and wallpaper all go
+          [void][Take]::SetProcessDPIAware()
+          Write-Host "display: $([Take]::SetDisplay(1440,900))"
+          Start-Sleep -Seconds 2
           [void][Take]::ShowWindow([Take]::GetConsoleWindow(), 0)
-          Stop-Process -Name ShellExperienceHost -Force -ErrorAction SilentlyContinue
-          $notif = "HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications"
-          if (-not (Test-Path $notif)) { New-Item -Path $notif -Force | Out-Null }
-          Set-ItemProperty -Path $notif -Name ToastEnabled -Value 0 -Type DWord
           $black = Join-Path $env:TEMP "black.bmp"
           $bb = New-Object System.Drawing.Bitmap 64, 64
           $gg = [System.Drawing.Graphics]::FromImage($bb)
@@ -282,10 +328,10 @@ jobs:
           [void][Take]::SystemParametersInfo(20, 0, $black, 3)
           Get-Process AClinte -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
           Start-Sleep -Seconds 2
-          # record the exact region the window will occupy, so the frame is the window
+          # the whole desktop is recorded at its own resolution; the frame is cut to the window
+          # afterwards, so nothing about the capture can be scaled or offset
           $ff = Start-Process -FilePath "ffmpeg" -ArgumentList @(
-            '-y','-f','gdigrab','-framerate','30','-offset_x','0','-offset_y','0',
-            '-video_size','1440x810','-i','desktop','-t','17','-pix_fmt','yuv420p','take-raw.mp4'
+            '-y','-f','gdigrab','-framerate','30','-i','desktop','-t','18','-pix_fmt','yuv420p','take-raw.mp4'
           ) -PassThru -NoNewWindow
           Start-Sleep -Seconds 1
           $env:ACLINTE_HOME_DEMO = "1"
@@ -302,7 +348,11 @@ jobs:
           [void][Take]::SetWindowPos($h, [IntPtr](-1), 0, 0, 1440, 810, 0x0040)
           [void][Take]::SetForegroundWindow($h)
           Write-Host "take window pinned at 0,0 after $($i * 100) ms"
-          Start-Sleep -Seconds 8
+          $stop = (Get-Date).AddSeconds(8)
+          while ((Get-Date) -lt $stop) {
+            [void][Take]::HideForeign(@($PID, $app.Id))
+            Start-Sleep -Milliseconds 250
+          }
           [void][Take]::SetWindowPos($h, [IntPtr](-1), 0, 0, 1440, 810, 0x0040)
           [void][Take]::SetForegroundWindow($h)
           $r = New-Object Take+RECT
@@ -328,10 +378,17 @@ jobs:
           }
           Start-Sleep -Milliseconds 400
           [Take]::Click()
-          Start-Sleep -Seconds 3
+          Write-Host "PLAY clicked at $tx,$ty"
+          $stop = (Get-Date).AddSeconds(5)
+          while ((Get-Date) -lt $stop) {
+            [void][Take]::HideForeign(@($PID, $app.Id))
+            Start-Sleep -Milliseconds 250
+          }
           $ff.WaitForExit()
           Write-Host "raw take: $((Get-Item take-raw.mp4).Length) bytes"
-          ffmpeg -y -i take-raw.mp4 -c:v libx264 -crf 18 -preset veryfast -pix_fmt yuv420p launcher-take.mp4 2>&1 | Select-Object -Last 3
+          $crop = "crop=${w}:${hh}:$($pt.X):$($pt.Y)"
+          if ($w -ne 1440 -or $hh -ne 810) { $crop = "$crop,scale=1440:810" }
+          ffmpeg -y -i take-raw.mp4 -vf $crop -c:v libx264 -crf 18 -preset veryfast -pix_fmt yuv420p launcher-take.mp4 2>&1 | Select-Object -Last 3
           if (Test-Path launcher-take.mp4) { Write-Host "launcher-take.mp4 $((Get-Item launcher-take.mp4).Length) bytes" } else { Write-Host "::warning::launcher take was not written" }
           Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
 
