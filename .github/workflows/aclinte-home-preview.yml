@@ -223,6 +223,10 @@ jobs:
           Start-Sleep -Seconds 3
           Write-Host "display: $([Shot]::Set(1440,900))"
           $env:ACLINTE_HOME_DEMO = "1"
+          # the still that measures the design against the mockup is the figure at rest:
+          # the breathing, the lean and the blink are motion, and a still caught mid-breath
+          # is not the design's own pose
+          $env:ACLINTE_IDLE = "0"
           $p = Start-Process -FilePath "target\release\AClinte.exe" -PassThru
           Start-Sleep -Seconds 30
           $p.Refresh()

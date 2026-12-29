@@ -12,6 +12,7 @@
 use std::cell::{Cell, RefCell};
 use std::io::Write as _;
 use std::rc::Rc;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
@@ -84,6 +85,15 @@ const CHAR_H: f32 = 680.;
 const CHAR_SLIDE: f32 = 150.;
 /// how long the walk-in takes, in seconds
 const CHAR_WALK: f32 = 1.25;
+/// The idle life fades in over this many seconds once the walk-in has settled, so it
+/// never pops on.
+const IDLE_IN: f32 = 0.6;
+/// One breath takes this long, in seconds.
+const BREATH_S: f32 = 3.6;
+/// The sprite's two eyes, in its own pixels: left, top, right, bottom.
+const CHAR_EYES: [(f32, f32, f32, f32); 2] = [(71., 129., 80., 151.), (98., 109., 107., 132.)];
+/// The colour of the face the eyes sit on, sampled from the sprite itself.
+const FACE: (u8, u8, u8) = (57, 61, 73);
 
 // the mark's own box in the approved design, centred on (HX, HY)
 const LOGO_W: f32 = 84.;
@@ -99,6 +109,59 @@ fn ei(t: f32) -> f32 {
 }
 fn eio(t: f32) -> f32 {
     t * t * (3. - 2. * t)
+}
+
+/// Whether the figure is alive. `ACLINTE_IDLE=0` holds it at the design's own pose,
+/// which is what the still that measures the design against the mockup needs: the
+/// breathing and the lean are motion, and a still caught mid-breath is not the design.
+fn idle_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        std::env::var("ACLINTE_IDLE")
+            .map(|v| v.trim() != "0")
+            .unwrap_or(true)
+    })
+}
+
+/// The figure's lean at `it` seconds after it settled: it turns off to one side, holds
+/// there, then drifts somewhere else. The holds are uneven on purpose, so there is no
+/// beat to spot, and the whole pattern is about a minute long. The figure is one
+/// flattened sprite, so a lean takes the whole body with it; turning only the head
+/// would mean inventing pixels the design does not have.
+fn idle_sway(it: f32) -> f32 {
+    // (hold in seconds, lean in degrees); the sum is the period
+    const STEPS: [(f32, f32); 12] = [
+        (4.6, 0.0),
+        (3.1, 0.5),
+        (5.2, 0.42),
+        (2.7, -0.3),
+        (6.1, -0.55),
+        (3.4, -0.2),
+        (4.1, 0.35),
+        (5.8, 0.12),
+        (2.9, -0.45),
+        (4.4, 0.0),
+        (6.6, 0.25),
+        (3.6, -0.12),
+    ];
+    let total: f32 = STEPS.iter().map(|step| step.0).sum();
+    let mut u = it.rem_euclid(total);
+    let mut prev = 0.;
+    for (hold, lean) in STEPS {
+        if u < hold {
+            // turn in over the first 1.4 s, then hold still
+            return prev + (lean - prev) * eio(clamp01(u / 1.4));
+        }
+        u -= hold;
+        prev = lean;
+    }
+    prev
+}
+
+/// A blink every few seconds, on two uneven clocks so it never lands on a beat. The
+/// window is about two frames at 30 fps.
+fn idle_blink(it: f32) -> bool {
+    (it / 3.9).fract() < 0.018 || (it / 6.7 + 0.41).fract() < 0.014
 }
 
 /// Frames this window actually painted, for the capture diagnostics.
@@ -1176,16 +1239,42 @@ fn paint_decor(
         let u = clamp01((t - CHAR0) / CHAR_WALK);
         let slide = CHAR_SLIDE * (1. - eo(u));
         let bob = (u * std::f32::consts::PI * 3.).sin() * 7. * (1. - u);
+        let alpha = clamp01((t - CHAR0) / 0.22);
         let mut paint = Paint::default();
         paint.set_anti_alias(true);
-        paint.set_alpha_f(clamp01((t - CHAR0) / 0.22));
+        paint.set_alpha_f(alpha);
+
+        // Once the walk-in has settled the figure is alive: it breathes, it leans off to
+        // look around every few seconds, and it blinks. Breathing is a scale about the
+        // feet, so they stay planted while the chest rises a pixel or two; the lean uses
+        // the same pivot. Both are exactly zero at rest and fade in over IDLE_IN, so the
+        // settled figure is still the design's own pixels in the design's own place.
+        let idle = if idle_on() {
+            clamp01((t - (CHAR0 + CHAR_WALK)) / IDLE_IN)
+        } else {
+            0.
+        };
+        let it = (t - (CHAR0 + CHAR_WALK)).max(0.);
+        let breath = (it * TWO / BREATH_S).sin() * idle;
+        let sway = idle_sway(it) * idle;
+
+        let left = CHAR_LEFT + slide;
+        let top = CHAR_TOP - bob;
+        let (iw, ih) = (image.width() as f32, image.height() as f32);
         let dst = SkRect::new(
-            ox + (CHAR_LEFT + slide) * s,
-            oy + (CHAR_TOP - bob) * s,
-            ox + (CHAR_LEFT + slide + CHAR_W) * s,
-            oy + (CHAR_TOP - bob + CHAR_H) * s,
+            ox + left * s,
+            oy + top * s,
+            ox + (left + CHAR_W) * s,
+            oy + (top + CHAR_H) * s,
         );
-        let src = SkRect::new(0., 0., image.width() as f32, image.height() as f32);
+        let src = SkRect::new(0., 0., iw, ih);
+        // the pivot is the middle of the feet, in window pixels
+        let (px, py) = (ox + (left + CHAR_W * 0.5) * s, oy + (top + CHAR_H) * s);
+        canvas.save();
+        canvas.translate((px, py));
+        canvas.rotate(sway, None);
+        canvas.scale((1. + 0.0012 * breath, 1. + 0.0038 * breath));
+        canvas.translate((-px, -py));
         canvas.draw_image_rect_with_sampling_options(
             &image,
             Some((&src, SrcRectConstraint::Strict)),
@@ -1193,6 +1282,26 @@ fn paint_decor(
             SamplingOptions::from(FilterMode::Linear),
             &paint,
         );
+        // the eyes are the only bright pixels on the face, so closing them is covering
+        // their two rects with the face colour the sprite already uses around them
+        if idle > 0. && idle_blink(it) {
+            let mut lid = Paint::default();
+            lid.set_anti_alias(false);
+            lid.set_color(SkColor::from_argb(255, FACE.0, FACE.1, FACE.2));
+            lid.set_alpha_f(alpha);
+            for (x0, y0, x1, y1) in CHAR_EYES {
+                canvas.draw_rect(
+                    SkRect::new(
+                        ox + (left + x0 / iw * CHAR_W) * s,
+                        oy + (top + y0 / ih * CHAR_H) * s,
+                        ox + (left + x1 / iw * CHAR_W) * s,
+                        oy + (top + y1 / ih * CHAR_H) * s,
+                    ),
+                    &lid,
+                );
+            }
+        }
+        canvas.restore();
     }
 
     // the mark: our own logo, scaled and spun by the intro
