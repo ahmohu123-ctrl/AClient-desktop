@@ -117,18 +117,24 @@ jobs:
           $p = Start-Process -FilePath "target\release\AClinte.exe" -PassThru
           Start-Sleep -Seconds 25
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
-          $dir = Join-Path $env:APPDATA "AClinte\AClinte-dev"
-          Write-Host "data dir: $dir"
-          Get-ChildItem $dir -ErrorAction SilentlyContinue | Select-Object Name
+          foreach ($name in @("AClinte", "AClinte-dev")) {
+            $dir = Join-Path $env:APPDATA "AClinte\$name"
+            Write-Host "data dir: $dir"
+            Get-ChildItem $dir -ErrorAction SilentlyContinue | Select-Object Name
+          }
 
       - name: Skip onboarding
         shell: pwsh
         run: |
-          $dir = Join-Path $env:APPDATA "AClinte\AClinte-dev"
-          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          # a release build keeps its files in AClinte, a debug one in AClinte-dev; write both
+          # so the screenshots and the take open on the home screen whichever build runs
           $json = '{"seen_onboarding":true,"accepted_tos_version":999,"accepted_privacy_version":999,"declined_tos":false,"start_maximized":false}'
-          Set-Content -Path (Join-Path $dir "settings.json") -Value $json -Encoding utf8
-          Write-Host "wrote settings.json to $dir"
+          foreach ($name in @("AClinte", "AClinte-dev")) {
+            $dir = Join-Path $env:APPDATA "AClinte\$name"
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            Set-Content -Path (Join-Path $dir "settings.json") -Value $json -Encoding utf8
+            Write-Host "wrote settings.json to $dir"
+          }
 
       - name: Run it and screenshot 1440x900, 1200x800 and 1920x1080
         shell: pwsh
@@ -360,14 +366,24 @@ jobs:
           ) -PassThru -NoNewWindow
           Start-Sleep -Milliseconds 900
           $app = Start-Process -FilePath "target\release\AClinte.exe" -PassThru
+          # the process answers with a 16x16 placeholder before the real window is up, so wait
+          # for a window that actually has the size the take is cut to
           $h = [IntPtr]::Zero
-          for ($i = 0; $i -lt 300; $i++) {
+          $cw = 0
+          $chh = 0
+          for ($i = 0; $i -lt 400; $i++) {
             Start-Sleep -Milliseconds 50
             $app.Refresh()
-            $h = $app.MainWindowHandle
-            if ($h -ne [IntPtr]::Zero) { break }
+            $cand = $app.MainWindowHandle
+            if ($cand -ne [IntPtr]::Zero) {
+              $rc = New-Object Take+RECT
+              [void][Take]::GetClientRect($cand, [ref]$rc)
+              $cw = $rc.Right - $rc.Left
+              $chh = $rc.Bottom - $rc.Top
+              if ($cw -ge 1000 -and $chh -ge 700) { $h = $cand; break }
+            }
           }
-          if ($h -eq [IntPtr]::Zero) { throw "the app never opened a window for the take" }
+          if ($h -eq [IntPtr]::Zero) { throw "the app never opened a real window for the take (last client ${cw}x${chh})" }
           Write-Host "window appeared $([int]((Get-Date) - $app.StartTime).TotalMilliseconds)ms after launch"
           [void][Take]::SetForegroundWindow($h)
           # the intro runs 5.5s from the first painted frame; give it room to finish, then press PLAY
@@ -412,6 +428,7 @@ jobs:
           }
           $ff.WaitForExit()
           Write-Host "raw take: $((Get-Item take-raw.mp4).Length) bytes"
+          if ($w -lt 1000 -or $hh -lt 700) { throw "the take window measured ${w}x${hh}, too small to cut" }
           ffmpeg -y -i take-raw.mp4 -vf "crop=${w}:${hh}:${wx}:${wy}" -r 30 -fps_mode cfr -c:v libx264 -crf 16 -preset veryfast -pix_fmt yuv420p launcher-take.mp4 2>&1 | Select-Object -Last 2
           if (Test-Path launcher-take.mp4) { Write-Host "launcher-take.mp4 $((Get-Item launcher-take.mp4).Length) bytes" } else { Write-Host "::warning::launcher take was not written" }
 
