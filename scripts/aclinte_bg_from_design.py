@@ -16,9 +16,6 @@ from PIL import Image, ImageFilter
 SRC = "/workspace/repo/docs/aclinte-home-design.png"
 BG_OUT = "/workspace/repo/packages/oneclient_app/assets/aclinte/bg.png"
 CHAR_OUT = "/workspace/repo/packages/oneclient_app/assets/aclinte/char.png"
-MARK_OUT = "/workspace/repo/packages/oneclient_app/assets/aclinte/logo.png"
-# the target mark, at the rect the app draws it in (84x84 centred on 80,66)
-MARK_BOX = (38, 24, 122, 108)
 
 # Regions of the design that hold UI (generous boxes, a few px beyond the art).
 UI_BOXES = [
@@ -160,16 +157,6 @@ def main():
     print("wrote", CHAR_OUT, "opaque bbox:",
           (int(xs.min()) + cx0, int(ys.min()) + cy0, int(xs.max()) + cx0, int(ys.max()) + cy0))
     print("CHAR_LEFT", cx0, "CHAR_TOP", cy0, "CHAR_W", cx1 - cx0, "CHAR_H", cy1 - cy0)
-
-    # the mark: the design's own strokes, alpha from how bright they are against the
-    # dark plate, so nothing about it is redrawn
-    mx0, my0, mx1, my1 = MARK_BOX
-    mark = a[my0:my1, mx0:mx1]
-    mark_lum = mark.mean(axis=2)
-    mark_alpha = np.clip((mark_lum - 14.0) / 26.0, 0.0, 1.0)
-    mark_rgba = np.dstack([mark.astype(np.uint8), (mark_alpha * 255).astype(np.uint8)])
-    Image.fromarray(mark_rgba, "RGBA").save(MARK_OUT, optimize=True)
-    print("wrote", MARK_OUT, "lime px", int((mark_alpha > 0.5).sum()))
 
     clean = ~mask
     print("clean-area diff:", float(np.abs(plate - a)[clean].max()))

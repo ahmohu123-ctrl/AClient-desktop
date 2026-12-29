@@ -25,7 +25,7 @@ use skia_safe::canvas::SrcRectConstraint;
 #[allow(deprecated)]
 use skia_safe::gradient_shader;
 use skia_safe::sampling_options::CubicResampler;
-use skia_safe::{Color as SkColor, PaintStyle, PathBuilder, TileMode};
+use skia_safe::{Color as SkColor, PaintCap, PaintJoin, PaintStyle, PathBuilder, TileMode};
 
 use crate::AppAssets;
 use crate::components::{HomeStack, Icon, IconType, use_microsoft_login};
@@ -87,7 +87,6 @@ const CHAR_WALK: f32 = 1.25;
 
 // the mark's own box in the approved design, centred on (HX, HY)
 const LOGO_W: f32 = 84.;
-const LOGO_H: f32 = 84.;
 
 fn clamp01(v: f32) -> f32 {
     v.clamp(0., 1.)
@@ -188,7 +187,6 @@ fn fades(t: f32) -> (f32, f32) {
 struct Images {
     bg: Option<SkImage>,
     char_img: RefCell<Option<SkImage>>,
-    logo: RefCell<Option<SkImage>>,
 }
 
 fn decode_image(bytes: &Bytes) -> Option<SkImage> {
@@ -207,7 +205,7 @@ impl Images {
         self.bg.as_ref()
     }
 
-    /// The approved hooded character and the mark, decoded once and kept.
+    /// The approved hooded character, decoded once and kept.
     fn character(&self) -> Option<SkImage> {
         let mut cache = self.char_img.borrow_mut();
         if cache.is_none() {
@@ -218,15 +216,6 @@ impl Images {
         cache.clone()
     }
 
-    fn logo(&self) -> Option<SkImage> {
-        let mut cache = self.logo.borrow_mut();
-        if cache.is_none() {
-            *cache = AppAssets::get_bytes("aclinte/logo.png")
-                .as_ref()
-                .and_then(decode_image);
-        }
-        cache.clone()
-    }
 }
 
 // ---------------------------------------------------------------- component
@@ -1002,6 +991,69 @@ fn ms_square(x: f32, y: f32, s: f32, color: (u8, u8, u8)) -> impl IntoElement {
         .background(Color::from_rgb(color.0, color.1, color.2))
 }
 
+/// The AClinte mark, the geometry the 0.1.0 build drew and the intro spins: a square,
+/// a diamond and a circle, each stroked three times (5.2 units at 0.10, 2.6 at 0.16,
+/// 1.7 solid), round joins and caps, in the launcher's lime. The square and the diamond
+/// counter-rotate, which is the spin; the circle is symmetric so it does not need to.
+fn paint_mark(
+    canvas: &skia_safe::Canvas,
+    cx: f32,
+    cy: f32,
+    unit: f32,
+    angle_a: f32,
+    angle_b: f32,
+    alpha: f32,
+) {
+    if alpha <= 0.001 {
+        return;
+    }
+    let quarter = std::f32::consts::FRAC_PI_2;
+    for (width_units, opacity) in [(5.2f32, 0.10f32), (2.6, 0.16), (1.7, 1.0)] {
+        let mut paint = Paint::default();
+        paint.set_anti_alias(true);
+        paint.set_style(PaintStyle::Stroke);
+        paint.set_stroke_width(width_units * unit);
+        paint.set_stroke_cap(PaintCap::Round);
+        paint.set_stroke_join(PaintJoin::Round);
+        paint.set_color(SkColor::from_argb(
+            (255. * opacity * alpha).round().clamp(0., 255.) as u8,
+            GREEN.0,
+            GREEN.1,
+            GREEN.2,
+        ));
+
+        // the square: its corners sit on a 101.2 circle, 45 degrees off the axes
+        let mut square = PathBuilder::new();
+        for i in 0..4 {
+            let a = std::f32::consts::FRAC_PI_4 + angle_a + i as f32 * quarter;
+            let (x, y) = (cx + 101.2 * unit * a.cos(), cy + 101.2 * unit * a.sin());
+            if i == 0 {
+                square.move_to((x, y));
+            } else {
+                square.line_to((x, y));
+            }
+        }
+        square.close();
+        canvas.draw_path(&square.detach(), &paint);
+
+        // the diamond: the same circle, on the axes
+        let mut diamond = PathBuilder::new();
+        for i in 0..4 {
+            let a = angle_b + i as f32 * quarter;
+            let (x, y) = (cx + 101.2 * unit * a.cos(), cy + 101.2 * unit * a.sin());
+            if i == 0 {
+                diamond.move_to((x, y));
+            } else {
+                diamond.line_to((x, y));
+            }
+        }
+        diamond.close();
+        canvas.draw_path(&diamond.detach(), &paint);
+
+        canvas.draw_circle((cx, cy), 33. * unit, &paint);
+    }
+}
+
 fn paint_decor(
     canvas: &skia_safe::Canvas,
     images: &mut Images,
@@ -1107,28 +1159,21 @@ fn paint_decor(
         );
     }
 
-    // the mark: the design's concentric circles, scaled in by the intro
+    // the mark: our own logo, scaled and spun by the intro
     let pose = mark_pose(t);
     if pose.alpha <= 0.001 {
         return;
     }
-    if let Some(logo) = images.logo() {
-        let mut paint = Paint::default();
-        paint.set_anti_alias(true);
-        paint.set_alpha_f(pose.alpha.clamp(0., 1.));
-        let scale = pose.r / HEAD_R;
-        let w = LOGO_W * s * scale;
-        let h = LOGO_H * s * scale;
-        let cx = ox + pose.x * s;
-        let cy = oy + pose.y * s;
-        let dst = SkRect::new(cx - w * 0.5, cy - h * 0.5, cx + w * 0.5, cy + h * 0.5);
-        let src = SkRect::new(0., 0., logo.width() as f32, logo.height() as f32);
-        canvas.draw_image_rect_with_sampling_options(
-            &logo,
-            Some((&src, SrcRectConstraint::Strict)),
-            dst,
-            SamplingOptions::from(CubicResampler::mitchell()),
-            &paint,
-        );
-    }
+    // the artwork spans 207.6 of the mark's units and fills 92% of the design's 84px
+    // box, the same proportion the icon assets use, so header, intro and icon agree
+    let unit = (LOGO_W * 0.92 * s * (pose.r / HEAD_R)) / 207.6;
+    paint_mark(
+        canvas,
+        ox + pose.x * s,
+        oy + pose.y * s,
+        unit,
+        pose.angle_a,
+        pose.angle_b,
+        pose.alpha,
+    );
 }
