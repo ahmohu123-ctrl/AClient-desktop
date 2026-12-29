@@ -320,7 +320,7 @@ jobs:
             /// guessed. The desktop capture cannot see more than the compositor presents,
             /// which on this runner is a handful of frames a second. Plain GDI, top-down DIB,
             /// no System.Drawing to drag in.
-            public static int RecordWindow(string path, IntPtr hwnd, int w, int hh, int seconds, int fps) {
+            public static int RecordWindow(string path, IntPtr hwnd, int w, int hh, int seconds, int fps, uint flags) {
               var bmi = new BITMAPINFOHEADER();
               bmi.biSize = 40;
               bmi.biWidth = w;
@@ -340,7 +340,7 @@ jobs:
               double next = 0;
               using (var fs = new System.IO.FileStream(path, System.IO.FileMode.Create, System.IO.FileAccess.Write, System.IO.FileShare.None, 1 << 20)) {
                 while (sw.Elapsed.TotalSeconds < seconds) {
-                  PrintWindow(hwnd, mem, 2);
+                  PrintWindow(hwnd, mem, flags);
                   System.Runtime.InteropServices.Marshal.Copy(bits, frame, 0, frame.Length);
                   fs.Write(frame, 0, frame.Length);
                   sent++;
@@ -476,8 +476,15 @@ jobs:
           # the intro runs 5.5s from the first painted frame, so PLAY is pressed at 11s
           [Take]::ClickAt(11000, $tx, $ty)
           [void][Take]::SetCursorPos($sx, $sy)
+          # which PrintWindow path can keep up: WM_PRINT (0) or the DWM full content (2)
+          $probe0 = [Take]::RecordWindow("$PWD\probe0.bgra", $h, $w, $hh, 2, 60, 0)
+          $probe2 = [Take]::RecordWindow("$PWD\probe2.bgra", $h, $w, $hh, 2, 60, 2)
+          Remove-Item probe0.bgra, probe2.bgra -ErrorAction SilentlyContinue
+          Write-Host "window grab probe: flags0=$($probe0/2) fps, flags2=$($probe2/2) fps"
+          $flag = if ($probe0 -ge $probe2) { 0 } else { 2 }
+          Write-Host "using PrintWindow flags $flag"
           $t0 = Get-Date
-          $frames = [Take]::RecordWindow("$PWD\take-raw.bgra", $h, $w, $hh, 17, 30)
+          $frames = [Take]::RecordWindow("$PWD\take-raw.bgra", $h, $w, $hh, 17, 30, $flag)
           $secs = ((Get-Date) - $t0).TotalSeconds
           $fps = if ($secs -gt 0) { $frames / $secs } else { 30 }
           Write-Host "window capture: $frames frames in $([math]::Round($secs,2))s = $([math]::Round($fps,1)) fps"
