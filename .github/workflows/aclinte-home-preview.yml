@@ -332,6 +332,86 @@ jobs:
               }
             }
 
+            [StructLayout(LayoutKind.Sequential)]
+            public struct POINTAPI { public int x; public int y; }
+            [StructLayout(LayoutKind.Sequential)]
+            public struct CURSORINFO { public int cbSize; public int flags; public IntPtr hCursor; public POINTAPI ptScreenPos; }
+            [StructLayout(LayoutKind.Sequential)]
+            public struct ICONINFO { public bool fIcon; public int xHotspot; public int yHotspot; public IntPtr hbmMask; public IntPtr hbmColor; }
+            [DllImport("user32.dll")] public static extern bool GetCursorInfo(ref CURSORINFO pci);
+            [DllImport("user32.dll")] public static extern bool GetIconInfo(IntPtr hIcon, ref ICONINFO pii);
+            [DllImport("user32.dll")] public static extern bool DrawIconEx(IntPtr hdc, int x, int y, IntPtr hIcon, int cx, int cy, int istep, IntPtr brush, int flags);
+
+            /// PrintWindow does not carry the pointer, so the real cursor is drawn at its real
+            /// position into the frame. Same cursor Windows shows, not a stand-in.
+            public static void DrawCursor(IntPtr hdc, int originX, int originY) {
+              var ci = new CURSORINFO();
+              ci.cbSize = System.Runtime.InteropServices.Marshal.SizeOf(typeof(CURSORINFO));
+              if (!GetCursorInfo(ref ci)) return;
+              if ((ci.flags & 1) == 0) return;
+              int hx = 0, hy = 0;
+              var ii = new ICONINFO();
+              if (GetIconInfo(ci.hCursor, ref ii)) { hx = ii.xHotspot; hy = ii.yHotspot; }
+              DrawIconEx(hdc, ci.ptScreenPos.x - hx - originX, ci.ptScreenPos.y - hy - originY, ci.hCursor, 0, 0, 0, IntPtr.Zero, 3);
+              if (ii.hbmMask != IntPtr.Zero) { DeleteObject(ii.hbmMask); }
+              if (ii.hbmColor != IntPtr.Zero) { DeleteObject(ii.hbmColor); }
+            }
+
+            public static void MouseDown() { mouse_event(0x0002, 0, 0, 0, IntPtr.Zero); }
+            public static void MouseUp() { mouse_event(0x0004, 0, 0, 0, IntPtr.Zero); }
+
+            /// Walks the pointer along a path, one frame per step, so the hover states of the
+            /// rows light up in order and the home screen is never a dead stretch.
+            public static int RecordSweep(string rawPath, IntPtr hwnd, int w, int hh, int[] xs, int[] ys, int frames, int holdMs, uint flags, int originX, int originY) {
+              var bmi = new BITMAPINFOHEADER();
+              bmi.biSize = 40;
+              bmi.biWidth = w;
+              bmi.biHeight = -hh;
+              bmi.biPlanes = 1;
+              bmi.biBitCount = 32;
+              bmi.biCompression = 0;
+              IntPtr screen = GetDC(IntPtr.Zero);
+              IntPtr mem = CreateCompatibleDC(screen);
+              IntPtr bits;
+              IntPtr dib = CreateDIBSection(screen, ref bmi, 0, out bits, IntPtr.Zero, 0);
+              if (dib == IntPtr.Zero) { throw new Exception("no DIB section"); }
+              IntPtr old = SelectObject(mem, dib);
+              var frame = new byte[w * hh * 4];
+              int segs = xs.Length - 1;
+              int sent = 0;
+              using (var fs = new System.IO.FileStream(rawPath, System.IO.FileMode.Append, System.IO.FileAccess.Write, System.IO.FileShare.None, 1 << 20)) {
+                for (int i = 0; i < frames; i++) {
+                  double u = (double)i / Math.Max(1, frames - 1) * segs;
+                  int seg = Math.Min((int)u, segs - 1);
+                  double f = u - seg;
+                  int px = (int)(xs[seg] + (xs[seg + 1] - xs[seg]) * f);
+                  int py = (int)(ys[seg] + (ys[seg + 1] - ys[seg]) * f);
+                  SetCursorPos(px, py);
+                  System.Threading.Thread.Sleep(holdMs);
+                  PrintWindow(hwnd, mem, flags);
+                  DrawCursor(mem, originX, originY);
+                  System.Runtime.InteropServices.Marshal.Copy(bits, frame, 0, frame.Length);
+                  fs.Write(frame, 0, frame.Length);
+                  sent++;
+                }
+              }
+              SelectObject(mem, old);
+              DeleteObject(dib);
+              DeleteDC(mem);
+              ReleaseDC(IntPtr.Zero, screen);
+              return sent;
+            }
+
+            /// Presses PLAY and holds it down while the frames are grabbed, so the clip ends on
+            /// the pressed button and never on the dialog that follows the release.
+            public static int RecordPress(string rawPath, IntPtr hwnd, int w, int hh, int x, int y, int frames, int holdMs, uint flags, int originX, int originY) {
+              SetCursorPos(x, y);
+              System.Threading.Thread.Sleep(250);
+              MouseDown();
+              System.Threading.Thread.Sleep(150);
+              return RecordSweep(rawPath, hwnd, w, hh, new int[] { x, x }, new int[] { y, y }, frames, holdMs, flags, originX, originY);
+            }
+
             /// One frame per fixed timestep. The step file holds the time in seconds; the app
             /// paints that time and holds it, so frame N really is t = N/30. Every frame in the
             /// take is a distinct render at the right timestamp instead of a sample of a window
@@ -532,21 +612,33 @@ jobs:
           $stepFile = $env:ACLINTE_STEP_FILE
           $raw = "$PWD\step-raw.bgra"
           Remove-Item $raw, take-raw.mp4 -ErrorAction SilentlyContinue
-          # 300 frames at t = 0 .. 9.967s: the whole intro plus the settle, one distinct render
-          # per frame. The hold is longer than a paint plus a present on this machine (~70ms).
+          # the intro and its settle, one distinct render per frame: 126 frames = t 0 .. 4.167s
           $t0 = Get-Date
-          $n1 = [Take]::RecordSteps($raw, $stepFile, $h, $w, $hh, 300, 0, 130, 2, $false)
+          $n1 = [Take]::RecordSteps($raw, $stepFile, $h, $w, $hh, 126, 0, 130, 2, $false)
           Write-Host "fixed-step intro frames: $n1"
-          # hold the settled home, press PLAY, hold again for the dialog
-          Set-Content -Path $stepFile -Value "10.0000" -NoNewline
-          Start-Sleep -Milliseconds 500
-          $n2 = [Take]::RecordSteps($raw, $stepFile, $h, $w, $hh, 15, 0, 130, 2, $true)
-          [Take]::ClickAt(0, $tx, $ty)
-          Start-Sleep -Milliseconds 1200
-          $n3 = [Take]::RecordSteps($raw, $stepFile, $h, $w, $hh, 30, 0, 130, 2, $true)
+          # hold the settled home, then walk the pointer over PLAY, down the mods rows and back,
+          # so the rows take their hover states instead of the middle of the clip sitting still
+          Set-Content -Path $stepFile -Value "4.2000" -NoNewline
+          Start-Sleep -Milliseconds 400
+          $rx = [int]($wx + $ox + 1440.0 * $s * 0.35)
+          $ry = @(
+            [int]($wy + $oy + 900.0 * $s * 0.545),
+            [int]($wy + $oy + 900.0 * $s * 0.611),
+            [int]($wy + $oy + 900.0 * $s * 0.678),
+            [int]($wy + $oy + 900.0 * $s * 0.744)
+          )
+          $xs = [int[]]@($tx, $rx, $rx, $rx, $rx, $tx)
+          $ys = [int[]]@($ty, $ry[0], $ry[1], $ry[2], $ry[3], $ty)
+          $n2 = [Take]::RecordSweep($raw, $h, $w, $hh, $xs, $ys, 90, 130, 2, $wx, $wy)
+          Write-Host "pointer sweep frames: $n2"
+          # press PLAY and hold it down through the last frames: the clip ends on the press,
+          # before the release, so the launch dialog never appears in the take
+          $n3 = [Take]::RecordPress($raw, $h, $w, $hh, $tx, $ty, 10, 130, 2, $wx, $wy)
+          [Take]::MouseUp()
+          [void][Take]::SetCursorPos($sx, $sy)
           $secs = ((Get-Date) - $t0).TotalSeconds
           $total = $n1 + $n2 + $n3
-          Write-Host "held frames after PLAY: $($n2 + $n3), total $total frames in $([math]::Round($secs,1))s"
+          Write-Host "press frames: $n3, total $total frames in $([math]::Round($secs,1))s"
           Write-Host "raw take: $((Get-Item $raw).Length) bytes"
           # every frame was grabbed at its own 1/30s step, so the raw file is already a true
           # 30fps sequence: encode it straight, no interpolation and no duplicated frames
