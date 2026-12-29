@@ -28,7 +28,7 @@ use skia_safe::sampling_options::CubicResampler;
 use skia_safe::{Color as SkColor, PaintStyle, PathBuilder, TileMode};
 
 use crate::AppAssets;
-use crate::components::{HomeStack, use_microsoft_login};
+use crate::components::{HomeStack, Icon, IconType, use_microsoft_login};
 use crate::hooks::{
     cluster_content_items, settled_or_loading, use_active_cluster_id, use_cluster_content,
     use_clusters, use_dispatch, use_game_snapshot, use_launcher,
@@ -485,6 +485,44 @@ impl Component for AClinteHome {
             }));
         }
 
+        // ---- window buttons: the design's four boxes, and they work ----
+        let minimize = |_| {
+            Platform::get().with_window(Platform::window_id(), |win| {
+                win.set_minimized(true);
+            });
+        };
+        let maximize = |_| {
+            Platform::get().with_window(Platform::window_id(), |win| {
+                win.set_maximized(true);
+            });
+        };
+        let restore = |_| {
+            Platform::get().with_window(Platform::window_id(), |win| {
+                win.set_maximized(false);
+            });
+        };
+        let close = |_| crate::platform::close();
+        let window_button = |left: f32, icon: IconType| {
+            rect()
+                .width(Size::px(31. * s))
+                .height(Size::px(27. * s))
+                .position(Position::new_absolute().top(oy + 7. * s).left(ox + left * s))
+                .center()
+                .corner_radius(CornerRadius::new_all(8. * s))
+                .background(Color::from_argb(6, 255, 255, 255))
+                .border(
+                    Border::new()
+                        .fill(Color::from_argb(28, 255, 255, 255))
+                        .width(1. * s),
+                )
+                .child(Icon::new(icon).size(13. * s).color(Color::from_rgb(146, 148, 160)))
+        };
+        stage = stage
+            .child(window_button(1261., IconType::Minus).on_press(minimize))
+            .child(window_button(1299., IconType::Square).on_press(maximize))
+            .child(window_button(1337., IconType::Maximize01).on_press(restore))
+            .child(window_button(1375., IconType::X).on_press(close));
+
         // ---- PLAY ----
         let play_dispatch = dispatch.clone();
         stage = stage.child(
@@ -520,10 +558,10 @@ impl Component for AClinteHome {
                     .height(Size::px(56. * s))
                     .position(Position::new_absolute().top(oy + 405. * s).left(ox + 570. * s))
                     .corner_radius(CornerRadius::new_all(10. * s))
-                    .background(Color::from_argb(10, 255, 255, 255))
+                    .background(Color::from_argb(18, 255, 255, 255))
                     .border(
                         Border::new()
-                            .fill(Color::from_argb(26, 255, 255, 255))
+                            .fill(Color::from_argb(45, 255, 255, 255))
                             .width(1. * s),
                     ),
             )
@@ -649,7 +687,7 @@ impl Component for AClinteHome {
                     .background(Color::from_argb(8, 255, 255, 255))
                     .border(
                         Border::new()
-                            .fill(Color::from_argb(20, 255, 255, 255))
+                            .fill(Color::from_argb(30, 255, 255, 255))
                             .width(1. * s),
                     )
                     .on_press(move |_| {
