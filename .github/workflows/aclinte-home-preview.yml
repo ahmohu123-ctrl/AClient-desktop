@@ -290,6 +290,48 @@ jobs:
               System.Threading.Thread.Sleep(90);
               mouse_event(0x0004, 0, 0, 0, IntPtr.Zero);
             }
+            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+            public static void ClickAt(int delayMs, int x, int y) {
+              var th = new System.Threading.Thread(() => {
+                System.Threading.Thread.Sleep(delayMs);
+                SetCursorPos(x, y);
+                System.Threading.Thread.Sleep(120);
+                Click();
+              });
+              th.IsBackground = true;
+              th.Start();
+            }
+            /// Grabs the window's own drawing as fast as the machine allows, straight into a
+            /// raw BGRA file, so the frame rate is whatever really happened and nothing is
+            /// guessed. The desktop capture cannot see more than the compositor presents,
+            /// which on this runner is a handful of frames a second.
+            public static int RecordWindow(string path, IntPtr hwnd, int w, int hh, int seconds, int fps) {
+              var frame = new byte[w * hh * 4];
+              int sent = 0;
+              var sw = System.Diagnostics.Stopwatch.StartNew();
+              double next = 0;
+              using (var fs = new System.IO.FileStream(path, System.IO.FileMode.Create, System.IO.FileAccess.Write, System.IO.FileShare.None, 1 << 20)) {
+                using (var bmp = new System.Drawing.Bitmap(w, hh, System.Drawing.Imaging.PixelFormat.Format32bppArgb)) {
+                  using (var g = System.Drawing.Graphics.FromImage(bmp)) {
+                    var rect = new System.Drawing.Rectangle(0, 0, w, hh);
+                    while (sw.Elapsed.TotalSeconds < seconds) {
+                      IntPtr hdc = g.GetHdc();
+                      PrintWindow(hwnd, hdc, 2);
+                      g.ReleaseHdc(hdc);
+                      var data = bmp.LockBits(rect, System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                      System.Runtime.InteropServices.Marshal.Copy(data.Scan0, frame, 0, frame.Length);
+                      bmp.UnlockBits(data);
+                      fs.Write(frame, 0, frame.Length);
+                      sent++;
+                      next += 1.0 / fps;
+                      double wait = next - sw.Elapsed.TotalSeconds;
+                      if (wait > 0.002) { System.Threading.Thread.Sleep((int)(wait * 1000)); }
+                    }
+                  }
+                }
+              }
+              return sent;
+            }
             public static int HideForeign(int[] keep) {
               int n = 0;
               EnumWindows(delegate(IntPtr h, IntPtr l) {
@@ -367,13 +409,6 @@ jobs:
           # A real continuous capture. gdigrab reads the desktop framebuffer at 30fps from just
           # before the app launches, so the intro is in the footage frame by frame instead of
           # being sampled into a slideshow.
-          # only the window's own region is captured, at its own resolution, so the capture
-          # costs the runner as little as possible and nothing can be scaled
-          $ff = Start-Process -FilePath "ffmpeg" -ArgumentList @(
-            '-y','-f','gdigrab','-framerate','30','-video_size','1440x810','-offset_x','0','-offset_y','0',
-            '-i','desktop','-t','32','-c:v','libx264','-preset','ultrafast','-crf','10','-pix_fmt','yuv420p','take-raw.mp4'
-          ) -PassThru -NoNewWindow
-          Start-Sleep -Milliseconds 900
           $app = Start-Process -FilePath "target\release\AClinte.exe" -PassThru
           # the process answers with a 16x16 placeholder before the real window is up, so wait
           # for a window that actually has the size the take is cut to
@@ -395,12 +430,6 @@ jobs:
           if ($h -eq [IntPtr]::Zero) { throw "the app never opened a real window for the take (last client ${cw}x${chh})" }
           Write-Host "window appeared $([int]((Get-Date) - $app.StartTime).TotalMilliseconds)ms after launch"
           [void][Take]::SetForegroundWindow($h)
-          # the intro runs 5.5s from the first painted frame; give it room to finish, then press PLAY
-          $until = (Get-Date).AddSeconds(9)
-          while ((Get-Date) -lt $until) {
-            [void][Take]::HideForeign(@($PID, $app.Id))
-            Start-Sleep -Milliseconds 200
-          }
           $wr = New-Object Take+RECT
           [void][Take]::GetWindowRect($h, [ref]$wr)
           $r = New-Object Take+RECT
@@ -420,23 +449,16 @@ jobs:
           $sx = [int]($wx + $w * 0.82)
           $sy = [int]($wy + $hh * 0.78)
           Write-Host "PLAY at $tx,$ty (window origin $wx,$wy)"
-          for ($i = 0; $i -le 30; $i++) {
-            $e = $i / 30.0
-            $x = [int]($sx + ($tx - $sx) * $e)
-            $y = [int]($sy + ($ty - $sy) * $e)
-            [void][Take]::SetCursorPos($x, $y)
-            Start-Sleep -Milliseconds 20
-          }
-          Start-Sleep -Milliseconds 400
-          [Take]::Click()
-          Write-Host "PLAY pressed at $tx,$ty"
-          $until = (Get-Date).AddSeconds(5)
-          while ((Get-Date) -lt $until) {
-            [void][Take]::HideForeign(@($PID, $app.Id))
-            Start-Sleep -Milliseconds 200
-          }
-          $ff.WaitForExit()
-          Write-Host "raw take: $((Get-Item take-raw.mp4).Length) bytes"
+          # the intro runs 5.5s from the first painted frame, so PLAY is pressed at 11s
+          [Take]::ClickAt(11000, $tx, $ty)
+          [void][Take]::SetCursorPos($sx, $sy)
+          $t0 = Get-Date
+          $frames = [Take]::RecordWindow("$PWD\take-raw.bgra", $h, $w, $hh, 17, 30)
+          $secs = ((Get-Date) - $t0).TotalSeconds
+          $fps = if ($secs -gt 0) { $frames / $secs } else { 30 }
+          Write-Host "window capture: $frames frames in $([math]::Round($secs,2))s = $([math]::Round($fps,1)) fps"
+          Write-Host "raw take: $((Get-Item take-raw.bgra).Length) bytes"
+          ffmpeg -y -f rawvideo -pixel_format bgra -video_size "${w}x${hh}" -framerate "$([math]::Round($fps,3))" -i take-raw.bgra -c:v libx264 -preset veryfast -crf 16 -pix_fmt yuv420p -fps_mode cfr -r 30 take-raw.mp4 2>&1 | Select-Object -Last 2
           if ($w -lt 1000 -or $hh -lt 700) { throw "the take window measured ${w}x${hh}, too small to cut" }
           if (Test-Path $env:ACLINTE_FRAME_LOG) {
             Write-Host "the app's own frame log:"
@@ -444,7 +466,7 @@ jobs:
           } else {
             Write-Host "::warning::the app wrote no frame log"
           }
-          ffmpeg -y -i take-raw.mp4 -r 30 -fps_mode cfr -c:v libx264 -crf 16 -preset veryfast -pix_fmt yuv420p launcher-take.mp4 2>&1 | Select-Object -Last 2
+          Copy-Item take-raw.mp4 launcher-take.mp4 -Force
           if (Test-Path launcher-take.mp4) { Write-Host "launcher-take.mp4 $((Get-Item launcher-take.mp4).Length) bytes" } else { Write-Host "::warning::launcher take was not written" }
 
       - name: Cut the take to the app's first frame and check it really moves
