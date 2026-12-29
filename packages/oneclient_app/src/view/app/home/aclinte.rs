@@ -612,6 +612,10 @@ impl Component for AClinteHome {
             .child(window_button(1375., IconType::X).on_press(close));
 
         // ---- PLAY ----
+        // hover and pressed, because the button has to answer the pointer: the ring
+        // brightens and takes a lime wash under it, and fills while it is held
+        let mut play_hover = use_state(|| false);
+        let mut play_down = use_state(|| false);
         let play_dispatch = dispatch.clone();
         stage = stage.child(
             rect()
@@ -620,12 +624,31 @@ impl Component for AClinteHome {
                 .position(Position::new_absolute().top(oy + 299. * s).left(ox + 577. * s))
                 .center()
                 .corner_radius(CornerRadius::new_all(44. * s))
+                .background(if *play_down.read() {
+                    Color::from_argb(46, GREEN.0, GREEN.1, GREEN.2)
+                } else if *play_hover.read() {
+                    Color::from_argb(20, GREEN.0, GREEN.1, GREEN.2)
+                } else {
+                    Color::from_argb(0, 0, 0, 0)
+                })
                 .border(
                     Border::new()
-                        .fill(Color::from_argb(225, GREEN.0, GREEN.1, GREEN.2))
+                        .fill(Color::from_argb(
+                            if *play_hover.read() { 255 } else { 225 },
+                            GREEN.0,
+                            GREEN.1,
+                            GREEN.2,
+                        ))
                         .width(2. * s),
                 )
                 .opacity(if play_enabled { 1. } else { 0.45 })
+                .on_pointer_over(move |_| play_hover.set(true))
+                .on_pointer_out(move |_| {
+                    play_hover.set(false);
+                    play_down.set(false);
+                })
+                .on_pointer_down(move |_| play_down.set(true))
+                .on_global_pointer_up(move |_| play_down.set(false))
                 .on_press(move |_| {
                     if play_enabled && cluster_id >= 0 {
                         play_dispatch.launch_cluster(cluster_id);
@@ -998,6 +1021,8 @@ fn menu_row(
 }
 
 fn mod_list(ox: f32, oy: f32, s: f32, mods: &[(String, String)]) -> impl IntoElement {
+    // the row under the pointer takes its hover state, the way the design's rows do
+    let mut hovered = use_state(|| None::<usize>);
     // Four rows fit the design's window; the rest are reachable by wheel and by
     // dragging the bar, which is what the four-row window is for.
     let rows = mods.len().clamp(1, 9);
@@ -1009,18 +1034,25 @@ fn mod_list(ox: f32, oy: f32, s: f32, mods: &[(String, String)]) -> impl IntoEle
         let name = name.clone();
         let version = version.clone();
         let top = i as f32 * 61. * s;
+        let lit = *hovered.read() == Some(i);
         list = list.child(
             rect()
                 .width(Size::px(492. * s))
                 .height(Size::px(52. * s))
                 .position(Position::new_absolute().top(top).left(0.))
                 .corner_radius(CornerRadius::new_all(12. * s))
-                .background(Color::from_argb(8, 255, 255, 255))
+                .background(Color::from_argb(if lit { 26 } else { 8 }, 255, 255, 255))
                 .border(
                     Border::new()
-                        .fill(Color::from_argb(17, 255, 255, 255))
+                        .fill(Color::from_argb(if lit { 58 } else { 17 }, 255, 255, 255))
                         .width(1. * s),
                 )
+                .on_pointer_enter(move |_| hovered.set(Some(i)))
+                .on_pointer_leave(move |_| {
+                    if *hovered.peek() == Some(i) {
+                        hovered.set(None);
+                    }
+                })
                 .child(
                     rect()
                         .width(Size::px(6. * s))
