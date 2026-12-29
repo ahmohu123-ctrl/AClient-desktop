@@ -326,6 +326,7 @@ jobs:
           Get-Process AClinte -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
           $env:ACLINTE_HOME_DEMO = "1"
           $env:ACLINTE_WINDOW_SIZE = "1440x810"
+          $env:ACLINTE_WINDOW_POS = "0,0"
           # a warm-up launch: the first run fetches a Java runtime and pops its own notifications,
           # which has no business in the footage
           Write-Host "warm-up launch"
@@ -333,6 +334,10 @@ jobs:
           Start-Sleep -Seconds 35
           Get-Process AClinte -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
           Start-Sleep -Seconds 3
+          # everything that is not the app goes before the recording starts, so even the first
+          # frames hold the app and nothing else
+          [void][Take]::HideForeign(@($PID))
+          Start-Sleep -Milliseconds 500
           # the whole desktop is recorded at its own resolution; the frame is cut to the window
           # afterwards, so nothing about the capture can be scaled
           $ff = Start-Process -FilePath "ffmpeg" -ArgumentList @(
@@ -439,5 +444,6 @@ jobs:
             home-1920x1080.png
             home.mp4
             launcher-take.mp4
+            take-raw.mp4
             diff.png
           if-no-files-found: warn

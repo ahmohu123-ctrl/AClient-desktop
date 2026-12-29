@@ -410,9 +410,25 @@ fn main_window_config(app: AClinteApp, start_maximized: bool) -> WindowConfig {
             });
 
     #[cfg(not(target_os = "macos"))]
-    let window_config = window_config
-        .with_decorations(false)
-        .with_window_attributes(move |attrs, _| attrs.with_maximized(start_maximized));
+    let window_config = {
+        // Where the window opens. Windows picks a cascade spot of its own otherwise, which
+        // is no good when a capture has to know exactly where the window is.
+        let at = std::env::var("ACLINTE_WINDOW_POS").ok().and_then(|value| {
+            let (x, y) = value.split_once(',')?;
+            Some((x.trim().parse::<i32>().ok()?, y.trim().parse::<i32>().ok()?))
+        });
+        window_config
+            .with_decorations(false)
+            .with_window_attributes(move |attrs, _| {
+                let attrs = attrs.with_maximized(start_maximized);
+                match at {
+                    Some((x, y)) => {
+                        attrs.with_position(freya::winit::dpi::PhysicalPosition::new(x, y))
+                    }
+                    None => attrs,
+                }
+            })
+    };
 
     window_config
 }
