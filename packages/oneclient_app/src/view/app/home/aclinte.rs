@@ -26,7 +26,7 @@ use skia_safe::canvas::SrcRectConstraint;
 #[allow(deprecated)]
 use skia_safe::gradient_shader;
 use skia_safe::sampling_options::FilterMode;
-use skia_safe::{Color as SkColor, PaintCap, PaintJoin, PaintStyle, PathBuilder, TileMode};
+use skia_safe::{ClipOp, Color as SkColor, PaintCap, PaintJoin, PaintStyle, PathBuilder, TileMode};
 
 use crate::AppAssets;
 use crate::components::{HomeStack, Icon, IconType, use_microsoft_login};
@@ -82,8 +82,9 @@ const CHAR_LEFT: f32 = 1138.;
 const CHAR_TOP: f32 = 182.;
 const CHAR_W: f32 = 210.;
 const CHAR_H: f32 = 680.;
-/// how far right of its place the figure starts, in design pixels
-const CHAR_SLIDE: f32 = 150.;
+/// how far right of its place the figure starts, in design pixels: far enough that it
+/// begins behind the frame's edge and walks in
+const CHAR_SLIDE: f32 = 320.;
 /// how long the walk-in takes, in seconds
 const CHAR_WALK: f32 = 1.25;
 /// The idle life fades in over this many seconds once the walk-in has settled, so it
@@ -124,13 +125,27 @@ fn idle_on() -> bool {
     })
 }
 
-/// The figure's lean at `it` seconds after it settled: it turns off to one side, holds
-/// there, then drifts somewhere else. The holds are uneven on purpose, so there is no
-/// beat to spot, and the whole pattern is about a minute long. The figure is one
-/// flattened sprite, so a lean takes the whole body with it; turning only the head
-/// would mean inventing pixels the design does not have.
+/// Walks a table of holds, easing from one value to the next over `turn` seconds and
+/// then holding still. Uneven holds are the point: nothing lands on a beat.
+fn idle_steps(it: f32, steps: &[(f32, f32)], turn: f32) -> f32 {
+    let total: f32 = steps.iter().map(|step| step.0).sum();
+    let mut u = it.rem_euclid(total);
+    let mut prev = 0.;
+    for (hold, value) in steps {
+        if u < *hold {
+            return prev + (value - prev) * eio(clamp01(u / turn));
+        }
+        u -= hold;
+        prev = *value;
+    }
+    prev
+}
+
+/// The body's lean at `it` seconds after it settled, in degrees. The figure is one
+/// flattened image, so the lean takes the whole body with it; the head has its own
+/// turn on top of this.
 fn idle_sway(it: f32) -> f32 {
-    // (hold in seconds, lean in degrees); the sum is the period
+    // (hold in seconds, lean in degrees); the sum is the period, about a minute
     const STEPS: [(f32, f32); 12] = [
         (4.6, 0.0),
         (3.1, 0.5),
@@ -145,18 +160,25 @@ fn idle_sway(it: f32) -> f32 {
         (6.6, 0.25),
         (3.6, -0.12),
     ];
-    let total: f32 = STEPS.iter().map(|step| step.0).sum();
-    let mut u = it.rem_euclid(total);
-    let mut prev = 0.;
-    for (hold, lean) in STEPS {
-        if u < hold {
-            // turn in over the first 1.4 s, then hold still
-            return prev + (lean - prev) * eio(clamp01(u / 1.4));
-        }
-        u -= hold;
-        prev = lean;
-    }
-    prev
+    idle_steps(it, &STEPS, 1.4)
+}
+
+/// The head's own turn, on a different clock from the body's lean so the two never
+/// move together: it looks one way, holds, comes back.
+fn idle_head(it: f32) -> f32 {
+    const STEPS: [(f32, f32); 10] = [
+        (3.2, 0.0),
+        (2.4, 3.5),
+        (4.8, 3.0),
+        (2.1, -2.6),
+        (5.4, -3.4),
+        (3.0, -1.0),
+        (2.6, 2.2),
+        (4.4, 0.4),
+        (3.8, -2.0),
+        (4.0, 0.0),
+    ];
+    idle_steps(it, &STEPS, 1.1)
 }
 
 /// A blink every few seconds, on two uneven clocks so it never lands on a beat. The
@@ -387,6 +409,7 @@ impl Component for AClinteHome {
                             last_report = Instant::now();
                         }
                         clock.set(t);
+                        sound::set_now(t);
                         if t >= CHAR0 + CHAR_WALK && !settled.get() {
                             settled.set(true);
                             sound::play(Cue::Settle);
@@ -1283,23 +1306,34 @@ fn paint_decor(
         canvas.draw_circle((gx, gy), radius, &paint);
     }
 
-    // character: nothing until its walk-in starts, then the hooded figure slides in
+    // character: nothing until its walk-in starts. The figure is one flat image cut
+    // from the design, so the walk is that image taken apart at its own joints: two legs
+    // swung from the hips, the body over them, the head on the neck. It walks in from
+    // behind the frame's edge and settles, then it lives: breathing, looking around,
+    // blinking.
     if t >= CHAR0
         && let Some(image) = images.character()
     {
         let u = clamp01((t - CHAR0) / CHAR_WALK);
         let slide = CHAR_SLIDE * (1. - eo(u));
-        let bob = (u * std::f32::consts::PI * 3.).sin() * 7. * (1. - u);
         let alpha = clamp01((t - CHAR0) / 0.22);
         let mut paint = Paint::default();
         paint.set_anti_alias(true);
         paint.set_alpha_f(alpha);
 
-        // Once the walk-in has settled the figure is alive: it breathes, it leans off to
-        // look around every few seconds, and it blinks. Breathing is a scale about the
-        // feet, so they stay planted while the chest rises a pixel or two; the lean uses
-        // the same pivot. Both are exactly zero at rest and fade in over IDLE_IN, so the
-        // settled figure is still the design's own pixels in the design's own place.
+        // the walk: a step a little over twice a second, easing out as it arrives, and
+        // the body dropping onto each foot twice per cycle
+        let walking = 1. - eio(u);
+        let phase = (t - CHAR0) * TWO * 1.15;
+        let swing = 9. * walking;
+        let left_deg = phase.sin() * swing;
+        let right_deg = -left_deg;
+        let step_bob = (phase * 2.).sin().abs() * 3.5 * walking;
+
+        // once it has arrived: breathing as a scale about the feet, so they stay planted
+        // while the chest rises a pixel or two, a lean, and a head turn of its own. Every
+        // one of them is zero at rest and fades in over IDLE_IN, so the settled figure is
+        // still the design's own pixels in the design's own place.
         let idle = if idle_on() {
             clamp01((t - (CHAR0 + CHAR_WALK)) / IDLE_IN)
         } else {
@@ -1308,31 +1342,62 @@ fn paint_decor(
         let it = (t - (CHAR0 + CHAR_WALK)).max(0.);
         let breath = (it * TWO / BREATH_S).sin() * idle;
         let sway = idle_sway(it) * idle;
+        let head_turn = idle_head(it) * idle;
 
         let left = CHAR_LEFT + slide;
-        let top = CHAR_TOP - bob;
+        let top = CHAR_TOP - step_bob;
         let (iw, ih) = (image.width() as f32, image.height() as f32);
+        let src = SkRect::new(0., 0., iw, ih);
         let dst = SkRect::new(
             ox + left * s,
             oy + top * s,
             ox + (left + CHAR_W) * s,
             oy + (top + CHAR_H) * s,
         );
-        let src = SkRect::new(0., 0., iw, ih);
-        // the pivot is the middle of the feet, in window pixels
+        // the whole figure's pivot: the middle of the feet, in window pixels
         let (px, py) = (ox + (left + CHAR_W * 0.5) * s, oy + (top + CHAR_H) * s);
-        canvas.save();
-        canvas.translate((px, py));
-        canvas.rotate(sway, None);
-        canvas.scale((1. + 0.0012 * breath, 1. + 0.0038 * breath));
-        canvas.translate((-px, -py));
-        canvas.draw_image_rect_with_sampling_options(
-            &image,
-            Some((&src, SrcRectConstraint::Strict)),
-            dst,
-            SamplingOptions::from(FilterMode::Linear),
-            &paint,
-        );
+
+        // One part of the sprite: a slice of the image in its own pixels, turned about a
+        // joint of its own, under the whole figure's breath and lean.
+        let part = |clip: (f32, f32, f32, f32), joint: (f32, f32), deg: f32| {
+            let (x0, y0) = (
+                ox + (left + clip.0 / iw * CHAR_W) * s,
+                oy + (top + clip.1 / ih * CHAR_H) * s,
+            );
+            let (x1, y1) = (
+                ox + (left + clip.2 / iw * CHAR_W) * s,
+                oy + (top + clip.3 / ih * CHAR_H) * s,
+            );
+            let (jx, jy) = (
+                ox + (left + joint.0 / iw * CHAR_W) * s,
+                oy + (top + joint.1 / ih * CHAR_H) * s,
+            );
+            canvas.save();
+            canvas.translate((px, py));
+            canvas.rotate(sway, None);
+            canvas.scale((1. + 0.0012 * breath, 1. + 0.0038 * breath));
+            canvas.translate((-px, -py));
+            canvas.clip_rect(SkRect::new(x0, y0, x1, y1), ClipOp::Intersect, true);
+            canvas.translate((jx, jy));
+            canvas.rotate(deg, None);
+            canvas.translate((-jx, -jy));
+            canvas.draw_image_rect_with_sampling_options(
+                &image,
+                Some((&src, SrcRectConstraint::Strict)),
+                dst,
+                SamplingOptions::from(FilterMode::Linear),
+                &paint,
+            );
+            canvas.restore();
+        };
+
+        // legs first, then the body over their tops and the head over the collar, so
+        // every joint stays covered and no seam shows when a part swings
+        part((34., 426., 101., 680.), (70., 434.), left_deg);
+        part((99., 426., 178., 680.), (130., 434.), right_deg);
+        part((0., 174., 210., 452.), (105., 300.), 0.);
+        part((0., 0., 210., 198.), (105., 190.), head_turn);
+
         // the eyes are the only bright pixels on the face, so closing them is covering
         // their two rects with the face colour the sprite already uses around them
         if idle > 0. && idle_blink(it) {
@@ -1352,7 +1417,6 @@ fn paint_decor(
                 );
             }
         }
-        canvas.restore();
     }
 
     // the mark: our own logo, scaled and spun by the intro

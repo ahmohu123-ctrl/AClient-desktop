@@ -404,7 +404,7 @@ jobs:
 
             /// Walks the pointer along a path, one frame per step, so the hover states of the
             /// rows light up in order and the home screen is never a dead stretch.
-            public static int RecordSweep(string rawPath, IntPtr hwnd, int w, int hh, int[] xs, int[] ys, int frames, int holdMs, uint flags, int originX, int originY) {
+            public static int RecordSweep(string rawPath, IntPtr hwnd, int w, int hh, int[] xs, int[] ys, int frames, int holdMs, uint flags, int originX, int originY, string stepFile, int startFrame) {
               var bmi = new BITMAPINFOHEADER();
               bmi.biSize = 40;
               bmi.biWidth = w;
@@ -423,6 +423,11 @@ jobs:
               int sent = 0;
               using (var fs = new System.IO.FileStream(rawPath, System.IO.FileMode.Append, System.IO.FileAccess.Write, System.IO.FileShare.None, 1 << 20)) {
                 for (int i = 0; i < frames; i++) {
+                  // the app's clock steps exactly one frame too, so everything that lives
+                  // keeps moving while the pointer sweeps instead of freezing at 4.2 s
+                  if (stepFile != null) {
+                    System.IO.File.WriteAllText(stepFile, ((startFrame + i) / 30.0).ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture));
+                  }
                   double u = (double)i / Math.Max(1, frames - 1) * segs;
                   int seg = Math.Min((int)u, segs - 1);
                   double f = u - seg;
@@ -446,12 +451,12 @@ jobs:
 
             /// Presses PLAY and holds it down while the frames are grabbed, so the clip ends on
             /// the pressed button and never on the dialog that follows the release.
-            public static int RecordPress(string rawPath, IntPtr hwnd, int w, int hh, int x, int y, int frames, int holdMs, uint flags, int originX, int originY) {
+            public static int RecordPress(string rawPath, IntPtr hwnd, int w, int hh, int x, int y, int frames, int holdMs, uint flags, int originX, int originY, string stepFile, int startFrame) {
               MoveTo(x, y);
               System.Threading.Thread.Sleep(250);
               MouseDown();
               System.Threading.Thread.Sleep(150);
-              return RecordSweep(rawPath, hwnd, w, hh, new int[] { x, x }, new int[] { y, y }, frames, holdMs, flags, originX, originY);
+              return RecordSweep(rawPath, hwnd, w, hh, new int[] { x, x }, new int[] { y, y }, frames, holdMs, flags, originX, originY, stepFile, startFrame);
             }
 
             /// One frame per fixed timestep. The step file holds the time in seconds; the app
@@ -595,6 +600,10 @@ jobs:
           # the take is driven by this file: it holds the time in seconds and the app paints
           # exactly that time, so frame N is t = N/30 and nothing depends on the display rate
           $env:ACLINTE_STEP_FILE = Join-Path $env:TEMP "aclinte-step.txt"
+          # the runner has no sound card, so the cues go to a raw PCM file at the times
+          # they fired and the take is muxed with them afterwards
+          $env:ACLINTE_SOUND_RAW = Join-Path $PWD "sound.raw"
+          Remove-Item $env:ACLINTE_SOUND_RAW -ErrorAction SilentlyContinue
           Set-Content -Path $env:ACLINTE_STEP_FILE -Value "0.0000" -NoNewline
           Remove-Item $env:ACLINTE_FRAME_LOG -ErrorAction SilentlyContinue
           # a warm-up launch: the first run fetches a Java runtime and pops its own notifications,
@@ -673,11 +682,11 @@ jobs:
           )
           $xs = [int[]]@($tx, $rx, $rx, $rx, $rx, $tx)
           $ys = [int[]]@($ty, $ry[0], $ry[1], $ry[2], $ry[3], $ty)
-          $n2 = [Take]::RecordSweep($raw, $h, $w, $hh, $xs, $ys, 90, 130, 2, $wx, $wy)
+          $n2 = [Take]::RecordSweep($raw, $h, $w, $hh, $xs, $ys, 90, 130, 2, $wx, $wy, $stepFile, 126)
           Write-Host "pointer sweep frames: $n2"
           # press PLAY and hold it down through the last frames: the clip ends on the press,
           # before the release, so the launch dialog never appears in the take
-          $n3 = [Take]::RecordPress($raw, $h, $w, $hh, $tx, $ty, 10, 130, 2, $wx, $wy)
+          $n3 = [Take]::RecordPress($raw, $h, $w, $hh, $tx, $ty, 10, 130, 2, $wx, $wy, $stepFile, 216)
           [Take]::MouseUp()
           [void][Take]::SetCursorPos($sx, $sy)
           $secs = ((Get-Date) - $t0).TotalSeconds
@@ -720,6 +729,8 @@ jobs:
                   first = i
                   break
           print(f"the app's first painted frame is frame {first} ({first/30:.2f}s in)")
+          # the sound starts with the app, so the video has to be told where it starts
+          pathlib.Path("take-offset.txt").write_text(f"{first/30:.3f}")
 
           keep = 15.0
           subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{first/30:.3f}", "-i", src,
@@ -747,6 +758,23 @@ jobs:
               print("the take moves at real frame rate")
           '@ | Set-Content -Encoding utf8 take_check.py
           python take_check.py
+
+      - name: Put the launcher's own sound on the take
+        if: always()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path sound.raw)) { Write-Host "::warning::no sound was captured"; exit 0 }
+          $off = "0.133"
+          if (Test-Path take-offset.txt) { $off = (Get-Content take-offset.txt -Raw).Trim() }
+          Write-Host "sound.raw $((Get-Item sound.raw).Length) bytes, starts $off s into the app"
+          ffmpeg -y -v error -i launcher-take-final.mp4 -f s16le -ar 44100 -ac 2 -i sound.raw `
+            -filter_complex "[1:a]atrim=start=$off,asetpts=PTS-STARTPTS[a]" `
+            -map 0:v -map "[a]" -c:v copy -c:a aac -b:a 192k launcher-take-sound.mp4
+          if (Test-Path launcher-take-sound.mp4) {
+            Write-Host "launcher-take-sound.mp4 $((Get-Item launcher-take-sound.mp4).Length) bytes"
+          } else {
+            Write-Host "::warning::the take was not muxed with its sound"
+          }
 
       - name: Measure the difference against the approved design
         shell: pwsh
@@ -787,6 +815,8 @@ jobs:
             home.mp4
             launcher-take.mp4
             launcher-take-final.mp4
+            launcher-take-sound.mp4
+            sound.raw
             take-raw.mp4
             diff.png
           if-no-files-found: warn
