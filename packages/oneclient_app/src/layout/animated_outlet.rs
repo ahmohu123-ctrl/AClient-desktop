@@ -338,11 +338,20 @@ impl Component for AnimatedAppOutlet {
         };
 
         // Home's scroll stack fades the regular page backdrop in as the versions page rises
+        let home_progress = home_stack.map_or(0., |stack| *stack.progress.read());
         let overlay = if is_home {
-            let stacked = home_stack.map_or(0., |stack| *stack.progress.read());
-            (stacked > 0.001).then(|| appshell_overlay(stacked))
+            (home_progress > 0.001).then(|| appshell_overlay(home_progress))
         } else {
             show_overlay.then(|| appshell_overlay(chrome_opacity))
+        };
+
+        // The navbar's strip is only reserved while a navbar is up. The home screen draws
+        // its own header and wants the whole window, so its inset grows only as the versions
+        // page (which does sit under the navbar) rises.
+        let top_inset = if is_home {
+            theme::NAVBAR_HEIGHT_PX * home_progress.clamp(0., 1.)
+        } else {
+            theme::NAVBAR_HEIGHT_PX
         };
 
         let back = (!is_home).then(|| {
@@ -355,7 +364,7 @@ impl Component for AnimatedAppOutlet {
             .vertical()
             .width(Size::fill())
             .height(Size::fill())
-            .margin(Gaps::new(theme::NAVBAR_HEIGHT_PX, 0., 0., 0.))
+            .margin(Gaps::new(top_inset, 0., 0., 0.))
             .overflow(Overflow::Clip)
             .layer(Layer::Relative(3))
             .maybe_child(back)
