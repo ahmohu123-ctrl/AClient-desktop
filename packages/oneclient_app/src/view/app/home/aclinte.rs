@@ -74,10 +74,10 @@ const DEMO_MODS: [(&str, &str); 8] = [
 // The approved character is the hooded figure with the white eyes and the lime rim,
 // cut from the design. It is one image, so it walks in by sliding in from the right
 // edge with a small step bob and settling into this exact rect of the design space.
-const CHAR_LEFT: f32 = 1050.;
-const CHAR_TOP: f32 = 150.;
-const CHAR_W: f32 = 310.;
-const CHAR_H: f32 = 730.;
+const CHAR_LEFT: f32 = 1138.;
+const CHAR_TOP: f32 = 182.;
+const CHAR_W: f32 = 210.;
+const CHAR_H: f32 = 680.;
 /// how far right of its place the figure starts, in design pixels
 const CHAR_SLIDE: f32 = 150.;
 /// how long the walk-in takes, in seconds

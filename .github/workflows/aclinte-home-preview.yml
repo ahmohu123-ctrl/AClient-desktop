@@ -489,14 +489,14 @@ jobs:
           '@ | Set-Content -Encoding utf8 take_check.py
           python take_check.py
 
-      - name: Measure the difference against the approved mockup
+      - name: Measure the difference against the approved design
         shell: pwsh
         run: |
           pip install --quiet pillow
           @'
           from PIL import Image, ImageChops
           import sys, pathlib
-          ref_p = pathlib.Path("docs/mockup-reference-1440x900.png")
+          ref_p = pathlib.Path("docs/aclinte-home-design.png")
           shot_p = pathlib.Path("home-1440x900.png")
           if not ref_p.exists():
               print("no mockup reference committed, skipping the measurement")
