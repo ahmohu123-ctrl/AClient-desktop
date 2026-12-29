@@ -71,14 +71,17 @@ const DEMO_MODS: [(&str, &str); 8] = [
     ("Krypton", "0.2.3"),
 ];
 
-// The character walks in on its legs: the approved build ships 44 frames at 15fps,
-// starting at CHAR0, at this exact rect of the design space.
-const CHAR_LEFT: f32 = 1043.;
-const CHAR_TOP: f32 = 146.;
-const CHAR_W: f32 = 397.;
-const CHAR_H: f32 = 751.;
-const CHAR_FRAMES: usize = 44;
-const CHAR_FPS: f32 = 15.;
+// The approved character is the hooded figure with the white eyes and the lime rim,
+// cut from the design. It is one image, so it walks in by sliding in from the right
+// edge with a small step bob and settling into this exact rect of the design space.
+const CHAR_LEFT: f32 = 1050.;
+const CHAR_TOP: f32 = 150.;
+const CHAR_W: f32 = 310.;
+const CHAR_H: f32 = 730.;
+/// how far right of its place the figure starts, in design pixels
+const CHAR_SLIDE: f32 = 150.;
+/// how long the walk-in takes, in seconds
+const CHAR_WALK: f32 = 1.25;
 
 // the mark's own box in the approved design, centred on (HX, HY)
 const LOGO_W: f32 = 84.;
@@ -179,7 +182,7 @@ fn fades(t: f32) -> (f32, f32) {
 #[derive(Default)]
 struct Images {
     bg: Option<SkImage>,
-    char_frame: RefCell<Option<(usize, SkImage)>>,
+    char_img: RefCell<Option<SkImage>>,
     logo: RefCell<Option<SkImage>>,
 }
 
@@ -199,20 +202,15 @@ impl Images {
         self.bg.as_ref()
     }
 
-    /// One walk-in frame, decoded when the frame index changes and kept after that.
-    fn character(&self, index: usize) -> Option<SkImage> {
-        let mut cache = self.char_frame.borrow_mut();
-        if let Some((cached, image)) = cache.as_ref()
-            && *cached == index
-        {
-            return Some(image.clone());
+    /// The approved hooded character and the mark, decoded once and kept.
+    fn character(&self) -> Option<SkImage> {
+        let mut cache = self.char_img.borrow_mut();
+        if cache.is_none() {
+            *cache = AppAssets::get_bytes("aclinte/char.png")
+                .as_ref()
+                .and_then(decode_image);
         }
-        let path = format!("aclinte/char/f{index:03}.png");
-        let image = AppAssets::get_bytes(&path)
-            .as_ref()
-            .and_then(decode_image)?;
-        *cache = Some((index, image.clone()));
-        Some(image)
+        cache.clone()
     }
 
     fn logo(&self) -> Option<SkImage> {
@@ -1019,20 +1017,21 @@ fn paint_decor(
         canvas.draw_circle((gx, gy), radius, &paint);
     }
 
-    // character: nothing until its walk-in starts, then the approved 44-frame walk
-    let frame = if t >= CHAR0 {
-        (((t - CHAR0) * CHAR_FPS) as usize).min(CHAR_FRAMES - 1)
-    } else {
-        usize::MAX
-    };
-    if let Some(image) = (frame < CHAR_FRAMES).then(|| images.character(frame)).flatten() {
+    // character: nothing until its walk-in starts, then the hooded figure slides in
+    if t >= CHAR0
+        && let Some(image) = images.character()
+    {
+        let u = clamp01((t - CHAR0) / CHAR_WALK);
+        let slide = CHAR_SLIDE * (1. - eo(u));
+        let bob = (u * std::f32::consts::PI * 3.).sin() * 7. * (1. - u);
         let mut paint = Paint::default();
         paint.set_anti_alias(true);
+        paint.set_alpha_f(clamp01((t - CHAR0) / 0.22));
         let dst = SkRect::new(
-            ox + CHAR_LEFT * s,
-            oy + CHAR_TOP * s,
-            ox + (CHAR_LEFT + CHAR_W) * s,
-            oy + (CHAR_TOP + CHAR_H) * s,
+            ox + (CHAR_LEFT + slide) * s,
+            oy + (CHAR_TOP - bob) * s,
+            ox + (CHAR_LEFT + slide + CHAR_W) * s,
+            oy + (CHAR_TOP - bob + CHAR_H) * s,
         );
         let src = SkRect::new(0., 0., image.width() as f32, image.height() as f32);
         canvas.draw_image_rect_with_sampling_options(
