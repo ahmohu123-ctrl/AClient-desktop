@@ -159,7 +159,9 @@ jobs:
             [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
             [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
             [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
             [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+            [DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow();
             public static string Set(int width, int height) {
               DEVMODE mode = new DEVMODE();
               mode.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
@@ -187,10 +189,19 @@ jobs:
             Write-Host "client rect for $name : ${w}x${hh} at $($pt.X),$($pt.Y)"
             $bmp = New-Object System.Drawing.Bitmap $w, $hh
             $g = [System.Drawing.Graphics]::FromImage($bmp)
-            $g.CopyFromScreen($pt.X, $pt.Y, 0, 0, (New-Object System.Drawing.Size $w, $hh))
+            # the window's own pixels: no taskbar, no toast, no desktop can get in
+            $hdc = $g.GetHdc()
+            $ok = [Shot]::PrintWindow($h, $hdc, 2)
+            $g.ReleaseHdc($hdc)
+            if (-not $ok) {
+              Write-Host "PrintWindow refused, falling back to the screen"
+              $g2 = [System.Drawing.Graphics]::FromImage($bmp)
+              $g2.CopyFromScreen($pt.X, $pt.Y, 0, 0, (New-Object System.Drawing.Size $w, $hh))
+            }
             $bmp.Save("$PWD\$name", [System.Drawing.Imaging.ImageFormat]::Png)
             Write-Host "saved $name"
           }
+          [void][Shot]::ShowWindow([Shot]::GetConsoleWindow(), 0)
           Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
           Start-Sleep -Seconds 3
           Write-Host "display: $([Shot]::Set(1440,900))"
@@ -200,7 +211,12 @@ jobs:
           $p.Refresh()
           $h1 = $p.MainWindowHandle
           if ($h1 -eq [IntPtr]::Zero) { throw "no main window handle" }
+          # the window goes to the corner at exactly the size being photographed, so the
+          # capture holds the app and nothing of the desktop, the taskbar or the console
+          [void][Shot]::ShowWindow($h1, 9)
+          [void][Shot]::MoveWindow($h1, 0, 0, 1440, 900, $true)
           [void][Shot]::SetForegroundWindow($h1)
+          Start-Sleep -Milliseconds 900
           Shot $h1 "home-1440x900.png"
 
           $ff = Start-Process -FilePath "ffmpeg" -ArgumentList @(
@@ -241,6 +257,9 @@ jobs:
             [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
             [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
             [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+            [DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow();
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool SystemParametersInfo(uint a, uint b, string c, uint d);
             [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, IntPtr e);
             public static void Click() {
               mouse_event(0x0002, 0, 0, 0, IntPtr.Zero);
@@ -249,24 +268,43 @@ jobs:
             }
           }
           "@
-          Get-Process AClinte -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-          # no toast can land in the middle of the take
+          # the take holds the app and nothing else: console, toasts and wallpaper all go
+          [void][Take]::ShowWindow([Take]::GetConsoleWindow(), 0)
+          Stop-Process -Name ShellExperienceHost -Force -ErrorAction SilentlyContinue
           $notif = "HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications"
           if (-not (Test-Path $notif)) { New-Item -Path $notif -Force | Out-Null }
           Set-ItemProperty -Path $notif -Name ToastEnabled -Value 0 -Type DWord
+          $black = Join-Path $env:TEMP "black.bmp"
+          $bb = New-Object System.Drawing.Bitmap 64, 64
+          $gg = [System.Drawing.Graphics]::FromImage($bb)
+          $gg.Clear([System.Drawing.Color]::Black)
+          $bb.Save($black, [System.Drawing.Imaging.ImageFormat]::Bmp)
+          [void][Take]::SystemParametersInfo(20, 0, $black, 3)
+          Get-Process AClinte -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
           Start-Sleep -Seconds 2
+          # record the exact region the window will occupy, so the frame is the window
           $ff = Start-Process -FilePath "ffmpeg" -ArgumentList @(
-            '-y','-f','gdigrab','-framerate','30','-video_size','1440x900','-i','desktop',
-            '-t','20','-pix_fmt','yuv420p','take-raw.mp4'
+            '-y','-f','gdigrab','-framerate','30','-offset_x','0','-offset_y','0',
+            '-video_size','1440x810','-i','desktop','-t','17','-pix_fmt','yuv420p','take-raw.mp4'
           ) -PassThru -NoNewWindow
           Start-Sleep -Seconds 1
           $env:ACLINTE_HOME_DEMO = "1"
           $env:ACLINTE_WINDOW_SIZE = "1440x810"
           $app = Start-Process -FilePath "target\debug\AClinte.exe" -PassThru
+          $h = [IntPtr]::Zero
+          for ($i = 0; $i -lt 40; $i++) {
+            Start-Sleep -Milliseconds 100
+            $app.Refresh()
+            $h = $app.MainWindowHandle
+            if ($h -ne [IntPtr]::Zero) { break }
+          }
+          if ($h -eq [IntPtr]::Zero) { throw "the app never opened a window for the take" }
+          [void][Take]::SetWindowPos($h, [IntPtr](-1), 0, 0, 1440, 810, 0x0040)
+          [void][Take]::SetForegroundWindow($h)
+          Write-Host "take window pinned at 0,0 after $($i * 100) ms"
           Start-Sleep -Seconds 8
-          $app.Refresh()
-          $h = $app.MainWindowHandle
-          if ($h -eq [IntPtr]::Zero) { throw "no main window handle for the take" }
+          [void][Take]::SetWindowPos($h, [IntPtr](-1), 0, 0, 1440, 810, 0x0040)
+          [void][Take]::SetForegroundWindow($h)
           $r = New-Object Take+RECT
           [void][Take]::GetClientRect($h, [ref]$r)
           $pt = New-Object Take+POINT
@@ -293,8 +331,7 @@ jobs:
           Start-Sleep -Seconds 3
           $ff.WaitForExit()
           Write-Host "raw take: $((Get-Item take-raw.mp4).Length) bytes"
-          $crop = "crop=${w}:${hh}:$($pt.X):$($pt.Y)"
-          ffmpeg -y -i take-raw.mp4 -vf $crop -c:v libx264 -crf 18 -preset veryfast -pix_fmt yuv420p launcher-take.mp4 2>&1 | Select-Object -Last 3
+          ffmpeg -y -i take-raw.mp4 -c:v libx264 -crf 18 -preset veryfast -pix_fmt yuv420p launcher-take.mp4 2>&1 | Select-Object -Last 3
           if (Test-Path launcher-take.mp4) { Write-Host "launcher-take.mp4 $((Get-Item launcher-take.mp4).Length) bytes" } else { Write-Host "::warning::launcher take was not written" }
           Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
 
