@@ -259,13 +259,17 @@ impl Component for AClinteHome {
                     let log_path = std::env::var("ACLINTE_FRAME_LOG").ok();
                     let mut last_report = Instant::now();
                     let mut ticks = 0u64;
+                    let mut sleep_us = 0u64;
+                    let mut redraw_us = 0u64;
                     loop {
+                        let sleep_start = Instant::now();
                         match hz {
                             Some(hz) => {
                                 tokio::time::sleep(std::time::Duration::from_millis(1000 / hz)).await
                             }
                             None => ticker.tick().await,
                         }
+                        sleep_us += sleep_start.elapsed().as_micros() as u64;
                         let t = start
                             .get()
                             .map(|s| s.elapsed().as_secs_f32())
@@ -282,13 +286,17 @@ impl Component for AClinteHome {
                                 .open(path)
                             {
                                 let avg_ms = if paints > 0 { paint_us as f64 / paints as f64 / 1000. } else { 0. };
+                                let per_sleep = if ticks > 0 { sleep_us as f64 / ticks as f64 / 1000. } else { 0. };
+                                let per_redraw = if ticks > 0 { redraw_us as f64 / ticks as f64 / 1000. } else { 0. };
                                 let _ = writeln!(
                                     file,
-                                    "{:.1}s ticks={ticks} paints={paints} paint_ms={avg_ms:.1}",
+                                    "{:.1}s ticks={ticks} paints={paints} paint_ms={avg_ms:.1} sleep_ms={per_sleep:.1} redraw_ms={per_redraw:.1}",
                                     t
                                 );
                             }
                             ticks = 0;
+                            sleep_us = 0;
+                            redraw_us = 0;
                             last_report = Instant::now();
                         }
                         clock.set(t);
@@ -296,7 +304,9 @@ impl Component for AClinteHome {
                         if (*text_alpha.peek() - ft).abs() > 0.01 {
                             text_alpha.set(ft);
                         }
+                        let redraw_start = Instant::now();
                         window.request_redraw();
+                        redraw_us += redraw_start.elapsed().as_micros() as u64;
                     }
                 });
             }
