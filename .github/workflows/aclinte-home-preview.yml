@@ -320,6 +320,18 @@ jobs:
             /// guessed. The desktop capture cannot see more than the compositor presents,
             /// which on this runner is a handful of frames a second. Plain GDI, top-down DIB,
             /// no System.Drawing to drag in.
+            // how much real picture a raw capture holds: a blank or all-black frame scores ~0
+            public static int ContentScore(string path) {
+              if (!System.IO.File.Exists(path)) return 0;
+              using (var fs = new System.IO.FileStream(path, System.IO.FileMode.Open, System.IO.FileAccess.Read)) {
+                var buf = new byte[Math.Min(1 << 20, (int)fs.Length)];
+                fs.Read(buf, 0, buf.Length);
+                int nz = 0;
+                for (int i = 0; i < buf.Length; i++) if (buf[i] != 0) nz++;
+                return nz;
+              }
+            }
+
             public static int RecordWindow(string path, IntPtr hwnd, int w, int hh, int seconds, int fps, uint flags) {
               var bmi = new BITMAPINFOHEADER();
               bmi.biSize = 40;
@@ -478,10 +490,12 @@ jobs:
           [void][Take]::SetCursorPos($sx, $sy)
           # which PrintWindow path can keep up: WM_PRINT (0) or the DWM full content (2)
           $probe0 = [Take]::RecordWindow("$PWD\probe0.bgra", $h, $w, $hh, 2, 60, 0)
+          $score0 = [Take]::ContentScore("$PWD\probe0.bgra")
           $probe2 = [Take]::RecordWindow("$PWD\probe2.bgra", $h, $w, $hh, 2, 60, 2)
+          $score2 = [Take]::ContentScore("$PWD\probe2.bgra")
           Remove-Item probe0.bgra, probe2.bgra -ErrorAction SilentlyContinue
-          Write-Host "window grab probe: flags0=$($probe0/2) fps, flags2=$($probe2/2) fps"
-          $flag = if ($probe0 -ge $probe2) { 0 } else { 2 }
+          Write-Host "window grab probe: flags0=$($probe0/2) fps score=$score0, flags2=$($probe2/2) fps score=$score2"
+          $flag = if ($probe0 -ge $probe2 -and $score0 -gt 10000) { 0 } else { 2 }
           Write-Host "using PrintWindow flags $flag"
           $t0 = Get-Date
           $frames = [Take]::RecordWindow("$PWD\take-raw.bgra", $h, $w, $hh, 17, 30, $flag)
