@@ -301,37 +301,61 @@ jobs:
               th.IsBackground = true;
               th.Start();
             }
+            [StructLayout(LayoutKind.Sequential)]
+            public struct BITMAPINFOHEADER {
+              public uint biSize; public int biWidth; public int biHeight; public ushort biPlanes; public ushort biBitCount;
+              public uint biCompression; public uint biSizeImage; public int biXPelsPerMeter; public int biYPelsPerMeter;
+              public uint biClrUsed; public uint biClrImportant;
+            }
+            [DllImport("gdi32.dll")] public static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+            [DllImport("gdi32.dll")] public static extern IntPtr CreateDIBSection(IntPtr hdc, ref BITMAPINFOHEADER bmi, uint usage, out IntPtr bits, IntPtr section, uint offset);
+            [DllImport("gdi32.dll")] public static extern IntPtr SelectObject(IntPtr hdc, IntPtr obj);
+            [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr obj);
+            [DllImport("gdi32.dll")] public static extern bool DeleteDC(IntPtr hdc);
+            [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr hwnd);
+            [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr hwnd, IntPtr hdc);
+
             /// Grabs the window's own drawing as fast as the machine allows, straight into a
             /// raw BGRA file, so the frame rate is whatever really happened and nothing is
             /// guessed. The desktop capture cannot see more than the compositor presents,
-            /// which on this runner is a handful of frames a second.
+            /// which on this runner is a handful of frames a second. Plain GDI, top-down DIB,
+            /// no System.Drawing to drag in.
             public static int RecordWindow(string path, IntPtr hwnd, int w, int hh, int seconds, int fps) {
+              var bmi = new BITMAPINFOHEADER();
+              bmi.biSize = 40;
+              bmi.biWidth = w;
+              bmi.biHeight = -hh;
+              bmi.biPlanes = 1;
+              bmi.biBitCount = 32;
+              bmi.biCompression = 0;
+              IntPtr screen = GetDC(IntPtr.Zero);
+              IntPtr mem = CreateCompatibleDC(screen);
+              IntPtr bits;
+              IntPtr dib = CreateDIBSection(screen, ref bmi, 0, out bits, IntPtr.Zero, 0);
+              if (dib == IntPtr.Zero) { throw new Exception("no DIB section"); }
+              IntPtr old = SelectObject(mem, dib);
               var frame = new byte[w * hh * 4];
               int sent = 0;
               var sw = System.Diagnostics.Stopwatch.StartNew();
               double next = 0;
               using (var fs = new System.IO.FileStream(path, System.IO.FileMode.Create, System.IO.FileAccess.Write, System.IO.FileShare.None, 1 << 20)) {
-                using (var bmp = new System.Drawing.Bitmap(w, hh, System.Drawing.Imaging.PixelFormat.Format32bppArgb)) {
-                  using (var g = System.Drawing.Graphics.FromImage(bmp)) {
-                    var rect = new System.Drawing.Rectangle(0, 0, w, hh);
-                    while (sw.Elapsed.TotalSeconds < seconds) {
-                      IntPtr hdc = g.GetHdc();
-                      PrintWindow(hwnd, hdc, 2);
-                      g.ReleaseHdc(hdc);
-                      var data = bmp.LockBits(rect, System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-                      System.Runtime.InteropServices.Marshal.Copy(data.Scan0, frame, 0, frame.Length);
-                      bmp.UnlockBits(data);
-                      fs.Write(frame, 0, frame.Length);
-                      sent++;
-                      next += 1.0 / fps;
-                      double wait = next - sw.Elapsed.TotalSeconds;
-                      if (wait > 0.002) { System.Threading.Thread.Sleep((int)(wait * 1000)); }
-                    }
-                  }
+                while (sw.Elapsed.TotalSeconds < seconds) {
+                  PrintWindow(hwnd, mem, 2);
+                  System.Runtime.InteropServices.Marshal.Copy(bits, frame, 0, frame.Length);
+                  fs.Write(frame, 0, frame.Length);
+                  sent++;
+                  next += 1.0 / fps;
+                  double wait = next - sw.Elapsed.TotalSeconds;
+                  if (wait > 0.002) { System.Threading.Thread.Sleep((int)(wait * 1000)); }
                 }
               }
+              SelectObject(mem, old);
+              DeleteObject(dib);
+              DeleteDC(mem);
+              ReleaseDC(IntPtr.Zero, screen);
               return sent;
             }
+
             public static int HideForeign(int[] keep) {
               int n = 0;
               EnumWindows(delegate(IntPtr h, IntPtr l) {
