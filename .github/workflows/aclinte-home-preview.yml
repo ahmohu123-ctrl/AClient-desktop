@@ -341,12 +341,26 @@ jobs:
           Start-Sleep -Milliseconds 2500
           Shot $h2 "browse-ar-1440x900.png"
 
-          # the chat panel, opened the way a person opens it: the social button in the bar,
-          # which sits on the left edge of the Arabic bar
+          # the chat panel needs an account: the social button stays disabled without one.
+          # So the same offline sign-in a person does, with the design's own button, then the
+          # social button in the bar (left edge of the Arabic bar)
+          [void][Shot]::SetForegroundWindow($h2)
+          Start-Sleep -Milliseconds 400
+          [Shot]::Key(0x1B)
+          Start-Sleep -Milliseconds 1500
+          [void][Shot]::SetForegroundWindow($h2)
+          [Shot]::Click(591, 797)
+          Start-Sleep -Seconds 3
+          Shot $h2 "offline-dialog-ar.png"
+          [System.Windows.Forms.SendKeys]::SendWait("Ahmed")
+          Start-Sleep -Milliseconds 900
+          [Shot]::Key(0x0D)
+          Start-Sleep -Seconds 5
+          Shot $h2 "signed-in-ar.png"
           [void][Shot]::SetForegroundWindow($h2)
           Start-Sleep -Milliseconds 400
           [Shot]::Click(58, 40)
-          Start-Sleep -Milliseconds 2500
+          Start-Sleep -Seconds 3
           Shot $h2 "chat-ar-1440x900.png"
           Stop-Process -Id $ar.Id -Force -ErrorAction SilentlyContinue
           Remove-Item Env:\ACLINTE_LANG
@@ -895,4 +909,6 @@ jobs:
             browse-ar-1440x900.png
             browse-1440x900.png
             chat-ar-1440x900.png
+            offline-dialog-ar.png
+            signed-in-ar.png
           if-no-files-found: warn
