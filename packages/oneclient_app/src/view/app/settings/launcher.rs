@@ -149,14 +149,14 @@ impl Component for SettingsLauncher {
             ))
             .child(settings_row(
                 IconType::Sliders04,
-                "Sound",
-                "Every element answers: the intro, the screen settling, PLAY and the rows under the pointer.",
+                t("oneclient.settings.launcher.sound.title"),
+                t("oneclient.settings.launcher.sound.description"),
                 resettable(toggle(sound_on), sound_on, defaults.sound_enabled),
             ))
             .child(settings_row(
                 IconType::Sliders04,
-                "Volume",
-                "How loud the launcher's own sounds are.",
+                t("oneclient.settings.launcher.volume.title"),
+                t("oneclient.settings.launcher.volume.description"),
                 resettable(volume_slider(sound_volume), sound_volume, defaults.sound_volume),
             ))
             .child(settings_row(

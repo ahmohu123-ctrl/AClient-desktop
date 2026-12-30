@@ -233,6 +233,7 @@ impl Component for SettingsShell {
                 rect()
                     .vertical()
                     .width(Size::flex(1.0))
+                    .min_width(Size::px(0.))
                     .height(Size::fill())
                     .overflow(Overflow::Clip)
                     .spacing(24.)

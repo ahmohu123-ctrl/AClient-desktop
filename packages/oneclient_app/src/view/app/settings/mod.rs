@@ -122,6 +122,7 @@ fn settings_row_inner(
                 .child(
                     label()
                         .text(title)
+                        .width(Size::fill())
                         .font_size(text_size(16.))
                         .font_weight(FontWeight::MEDIUM)
                         .color(colors::fg_primary()),
@@ -129,6 +130,7 @@ fn settings_row_inner(
                 .child(
                     label()
                         .text(description)
+                        .width(Size::fill())
                         .font_size(text_size(12.))
                         .color(colors::fg_secondary()),
                 )
