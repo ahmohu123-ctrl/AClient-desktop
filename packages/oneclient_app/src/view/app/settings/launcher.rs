@@ -65,6 +65,16 @@ impl Component for SettingsLauncher {
             move || v
         });
 
+        // the launcher's own sound: a switch and a level
+        let sound_on = use_state({
+            let v = settings.sound_enabled;
+            move || v
+        });
+        let sound_volume = use_state({
+            let v = settings.sound_volume;
+            move || v
+        });
+
         let synced_any = !use_cloud_sync().statuses.is_empty();
         let cloud_sync = use_state({
             let v = settings.cloud_sync.unwrap_or(synced_any);
@@ -94,6 +104,8 @@ impl Component for SettingsLauncher {
             let tray = *show_tray_icon.read();
             let behaviour = *launch_behaviour.read();
             let game_log = *open_game_log.read();
+            let sound = *sound_on.read();
+            let volume = *sound_volume.read();
             if *first.peek() {
                 first.set(false);
                 return;
@@ -106,6 +118,8 @@ impl Component for SettingsLauncher {
                 next.show_tray_icon = tray;
                 next.launch_behaviour = behaviour;
                 next.open_game_log_on_launch = game_log;
+                next.sound_enabled = sound;
+                next.sound_volume = volume;
             });
         });
 
@@ -132,6 +146,18 @@ impl Component for SettingsLauncher {
                 t("oneclient.settings.launcher.discord_rpc.title"),
                 t("oneclient.settings.launcher.discord_rpc.description"),
                 resettable(toggle(discord_rpc), discord_rpc, defaults.discord_enabled),
+            ))
+            .child(settings_row(
+                IconType::Sliders04,
+                "Sound",
+                "Every element answers: the intro, the screen settling, PLAY and the rows under the pointer.",
+                resettable(toggle(sound_on), sound_on, defaults.sound_enabled),
+            ))
+            .child(settings_row(
+                IconType::Sliders04,
+                "Volume",
+                "How loud the launcher's own sounds are.",
+                resettable(volume_slider(sound_volume), sound_volume, defaults.sound_volume),
             ))
             .child(settings_row(
                 IconType::DownloadCloud02,
@@ -743,4 +769,59 @@ inventory::submit! {
         keywords: &["tray", "system tray", "menu bar", "icon"],
         route: Route::SettingsLauncher {},
     }
+}
+
+/// A level from 0 to 1: click anywhere on the track to set it, drag to sweep it.
+fn volume_slider(mut volume: State<f32>) -> impl IntoElement {
+    let mut area = use_state(Area::default);
+    let mut dragging = use_state(|| false);
+    let pick = move |point: CursorPoint| {
+        let track = area.read().to_f64();
+        let width = track.width().max(1.);
+        let value = ((point.x - track.min_x()) / width).clamp(0., 1.) as f32;
+        volume.set(value);
+    };
+    let mut pick_down = pick.clone();
+    let mut pick_move = pick.clone();
+    let filled = *volume.read();
+    rect()
+        .horizontal()
+        .width(Size::px(180.))
+        .height(Size::px(28.))
+        .cross_align(Alignment::Center)
+        .on_global_pointer_move(move |e: Event<PointerEventData>| {
+            if *dragging.peek() {
+                pick_move(e.global_location());
+            }
+        })
+        .on_global_pointer_up(move |_| dragging.set_if_modified(false))
+        .child(
+            rect()
+                .width(Size::fill())
+                .height(Size::px(6.))
+                .corner_radius(CornerRadius::new_all(3.))
+                .background(colors::component_border())
+                .on_sized(move |e: Event<SizedEventData>| area.set_if_modified(e.area))
+                .on_pointer_down(move |e: Event<PointerEventData>| {
+                    if !e.data().is_primary() {
+                        return;
+                    }
+                    dragging.set(true);
+                    pick_down(e.global_location());
+                    e.stop_propagation();
+                })
+                .child(
+                    rect()
+                        .width(Size::percent(filled * 100.))
+                        .height(Size::px(6.))
+                        .corner_radius(CornerRadius::new_all(3.))
+                        .background(colors::brand()),
+                ),
+        )
+        .child(
+            label()
+                .text(format!("{}%", (filled * 100.).round() as i32))
+                .font_size(12.)
+                .color(colors::fg_secondary()),
+        )
 }
