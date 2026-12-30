@@ -6,7 +6,7 @@
 //! the font are handled app-wide in `i18n` and `theme`; this module is only for the
 //! boxes.
 
-use freya::prelude::{Element, Gaps};
+use freya::prelude::{Alignment, Element, Gaps};
 
 use crate::i18n;
 
@@ -33,4 +33,22 @@ pub fn gaps(top: f32, right: f32, bottom: f32, left: f32) -> Gaps {
 /// A horizontal offset that leads in the direction the language reads.
 pub fn lead(offset: f32) -> f32 {
     if i18n::rtl() { -offset } else { offset }
+}
+
+/// The edge a row starts from: left in English, right in Arabic.
+pub fn align_lead() -> Alignment {
+    if i18n::rtl() {
+        Alignment::End
+    } else {
+        Alignment::Start
+    }
+}
+
+/// The edge a row ends on: right in English, left in Arabic.
+pub fn align_trail() -> Alignment {
+    if i18n::rtl() {
+        Alignment::Start
+    } else {
+        Alignment::End
+    }
 }

@@ -1838,6 +1838,7 @@
  "oneclient.components.navbar.maximize": "تكبير",
  "oneclient.components.navbar.minimize": "تصغير",
  "oneclient.components.navbar.notifications": "الإشعارات",
+ "oneclient.components.navbar.restore": "استعادة",
  "oneclient.components.navbar.social": "السوشيال",
  "oneclient.components.navbar.versions": "النسخ",
  "oneclient.components.navbar.wardrobe": "الدولاب",

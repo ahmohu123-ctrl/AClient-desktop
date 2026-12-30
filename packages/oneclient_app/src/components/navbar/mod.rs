@@ -27,6 +27,10 @@ pub(crate) fn close_launcher() {
     crate::platform::close();
 }
 
+/// The window buttons, in the design's four boxes: minimize, maximize, restore, close.
+///
+/// Windows keeps them on the right in every language, so they are the one thing in the
+/// bar that does not mirror: the bar puts them last, at the physical right edge.
 pub fn window_controls_with(foreground: Option<Color>, on_close: fn()) -> impl IntoElement {
     let minimize = |_| {
         Platform::get().with_window(Platform::window_id(), |win| {
@@ -36,7 +40,13 @@ pub fn window_controls_with(foreground: Option<Color>, on_close: fn()) -> impl I
 
     let maximize = |_| {
         Platform::get().with_window(Platform::window_id(), |win| {
-            win.set_maximized(!win.is_maximized());
+            win.set_maximized(true);
+        });
+    };
+
+    let restore = |_| {
+        Platform::get().with_window(Platform::window_id(), |win| {
+            win.set_maximized(false);
         });
     };
 
@@ -57,8 +67,14 @@ pub fn window_controls_with(foreground: Option<Color>, on_close: fn()) -> impl I
         .child(
             navbar_button(foreground)
                 .tooltip(t("oneclient.components.navbar.maximize"))
-                .child(Icon::new(IconType::Maximize01).size(20.))
+                .child(Icon::new(IconType::Square).size(16.))
                 .on_press(maximize),
+        )
+        .child(
+            navbar_button(foreground)
+                .tooltip(t("oneclient.components.navbar.restore"))
+                .child(Icon::new(IconType::Maximize01).size(20.))
+                .on_press(restore),
         )
         .child(
             navbar_button(foreground)

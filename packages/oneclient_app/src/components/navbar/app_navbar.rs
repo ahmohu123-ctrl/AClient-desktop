@@ -65,11 +65,7 @@ impl Component for Navbar {
                             navbar_width.set(next);
                         }
                     })
-                    .children(crate::rtl::row(vec![
-                        navbar_left(show_logo, over_art).into_element(),
-                        navbar_center(!show_logo).into_element(),
-                        NavbarRight { over_art }.into_element(),
-                    ])),
+                    .children(navbar_row(show_logo, over_art)),
             )
             .child(
                 rect()
@@ -87,6 +83,26 @@ fn home_page_in_view(route: &Route, stack: Option<HomeStack>) -> bool {
     matches!(route, Route::Home {}) && !stack.is_some_and(|stack| *stack.on_versions.read())
 }
 
+/// The bar's contents in reading order, with the window buttons added last so they stay
+/// at the physical right edge the way Windows keeps them in every language.
+fn navbar_row(show_logo: bool, over_art: bool) -> Vec<Element> {
+    let mut row = crate::rtl::row(vec![
+        navbar_left(show_logo, over_art).into_element(),
+        navbar_center(!show_logo).into_element(),
+        NavbarRight { over_art }.into_element(),
+    ]);
+    row.push(
+        rect()
+            .padding(Gaps::new(0., 0., 0., 8.))
+            .child(super::window_controls_with(
+                over_art.then(theme::colors::on_art),
+                super::close_launcher,
+            ))
+            .into_element(),
+    );
+    row
+}
+
 fn navbar_left(show_logo: bool, over_art: bool) -> impl IntoElement {
     rect()
         .horizontal()
@@ -96,6 +112,7 @@ fn navbar_left(show_logo: bool, over_art: bool) -> impl IntoElement {
             Size::auto()
         })
         .cross_align(Alignment::Center)
+        .main_align(crate::rtl::align_lead())
         .spacing(NAV_LINK_SPACING_PX / 2.)
         .maybe(!show_logo, |el| {
             el.padding(Gaps::new(0., NAV_LINK_SPACING_PX, 0., 0.))
@@ -373,7 +390,7 @@ impl Component for NavbarRight {
         rect()
             .horizontal()
             .width(Size::flex(1.0))
-            .main_align(Alignment::End)
+            .main_align(crate::rtl::align_trail())
             .cross_align(Alignment::Center)
             .spacing(8.)
             .maybe_child(chat_allowed.then(|| {
@@ -397,10 +414,6 @@ impl Component for NavbarRight {
                     .on_press(open_control_center)
                     .child(avatar_with_gear(account_uuid, account_face)),
             )
-            .child(super::window_controls_with(
-                foreground,
-                super::close_launcher,
-            ))
     }
 }
 
