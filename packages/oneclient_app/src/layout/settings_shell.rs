@@ -471,7 +471,7 @@ fn sidebar(active: SettingsTab, changelog_unread: bool) -> impl IntoElement {
                         .width(Size::fill())
                         .spacing(6.)
                         .child(
-                            rect().padding(Gaps::new(0., 0., 2., 6.)).child(
+                            rect().padding(crate::rtl::gaps(0., 0., 2., 6.)).child(
                                 label()
                                     .text(group.label)
                                     .font_size(text_size(11.))
@@ -643,21 +643,25 @@ impl Component for SidebarItem {
             );
         }
 
-        el.child(Icon::new(tab.icon()).size(18.).color(colors::fg_primary()))
-            .child(
-                rect()
-                    .horizontal()
-                    .width(Size::flex(1.0))
-                    .cross_align(Alignment::Center)
-                    .spacing(6.)
-                    .child(
-                        label()
-                            .text(tab.label())
-                            .font_size(text_size(14.))
-                            .color(colors::fg_primary()),
-                    )
-                    .maybe_child(has_dot.then(notification_dot)),
-            )
+        el.children(crate::rtl::row(vec![
+            Icon::new(tab.icon())
+                .size(18.)
+                .color(colors::fg_primary())
+                .into_element(),
+            rect()
+                .horizontal()
+                .width(Size::flex(1.0))
+                .cross_align(Alignment::Center)
+                .spacing(6.)
+                .child(
+                    label()
+                        .text(tab.label())
+                        .font_size(text_size(14.))
+                        .color(colors::fg_primary()),
+                )
+                .maybe_child(has_dot.then(notification_dot))
+                .into_element(),
+        ]))
     }
 }
 
