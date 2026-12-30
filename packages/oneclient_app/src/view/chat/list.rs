@@ -1375,8 +1375,8 @@ fn person_line(avatar: Element, name: String, sub: Option<String>, faded: bool) 
         .content(Content::Flex)
         .cross_align(Alignment::Center)
         .corner_radius(rounded(ROW_RADIUS_PX))
-        .child(avatar)
-        .child(
+        .children(crate::rtl::row(vec![
+            avatar,
             rect()
                 .vertical()
                 .width(Size::flex(1.0))
@@ -1400,8 +1400,9 @@ fn person_line(avatar: Element, name: String, sub: Option<String>, faded: bool) 
                         .color(colors::fg_secondary())
                         .max_lines(1)
                         .text_overflow(TextOverflow::Ellipsis)
-                })),
-        )
+                }))
+                .into_element(),
+        ]))
 }
 
 #[derive(PartialEq)]
