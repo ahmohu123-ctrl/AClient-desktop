@@ -428,52 +428,51 @@ impl Component for ThreadHeader {
             _ => String::new(),
         };
 
-        rect()
-            .horizontal()
-            .width(Size::fill())
-            .padding(Gaps::new(
-                12.,
-                10.,
-                12.,
-                if self.show_back { 8. } else { 16. },
-            ))
-            .spacing(10.)
-            .content(Content::Flex)
-            .cross_align(Alignment::Center)
-            .border(edge_border(colors::component_border(), 0., 0., 1.))
-            .maybe_child(self.show_back.then(|| HeaderButton {
-                icon: IconType::ArrowLeft,
-                tooltip: t("oneclient.chat.common.back"),
-                on_press: self.on_back.clone(),
-            }))
-            .child(match counterpart {
-                Some(player) => head_with_dot(player, 32., presence_color(online)).into_element(),
-                None => group_heads(&self.conversation.members).into_element(),
-            })
-            .child(
-                rect()
-                    .vertical()
-                    .width(Size::flex(1.0))
-                    .spacing(4.)
-                    .child(
-                        label()
-                            .text(title)
-                            .font_size(text_size(14.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .color(colors::fg_primary())
-                            .max_lines(1)
-                            .text_overflow(TextOverflow::Ellipsis),
-                    )
-                    .child(
-                        label()
-                            .text(sub)
-                            .font_size(text_size(11.))
-                            .color(colors::fg_secondary())
-                            .max_lines(1)
-                            .text_overflow(TextOverflow::Ellipsis),
-                    ),
-            )
-            .maybe_child(is_group.then(|| {
+        let mut row: Vec<Element> = Vec::new();
+        if self.show_back {
+            row.push(
+                HeaderButton {
+                    icon: if crate::i18n::rtl() {
+                        IconType::ArrowRight
+                    } else {
+                        IconType::ArrowLeft
+                    },
+                    tooltip: t("oneclient.chat.common.back"),
+                    on_press: self.on_back.clone(),
+                }
+                .into_element(),
+            );
+        }
+        row.push(match counterpart {
+            Some(player) => head_with_dot(player, 32., presence_color(online)).into_element(),
+            None => group_heads(&self.conversation.members).into_element(),
+        });
+        row.push(
+            rect()
+                .vertical()
+                .width(Size::flex(1.0))
+                .spacing(4.)
+                .child(
+                    label()
+                        .text(title)
+                        .font_size(text_size(14.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .color(colors::fg_primary())
+                        .max_lines(1)
+                        .text_overflow(TextOverflow::Ellipsis),
+                )
+                .child(
+                    label()
+                        .text(sub)
+                        .font_size(text_size(11.))
+                        .color(colors::fg_secondary())
+                        .max_lines(1)
+                        .text_overflow(TextOverflow::Ellipsis),
+                )
+                .into_element(),
+        );
+        if is_group {
+            row.push(
                 rect()
                     .on_press(move |e: Event<PressEventData>| {
                         if let PressEventData::Mouse(m) = e.data() {
@@ -488,56 +487,85 @@ impl Component for ThreadHeader {
                         tooltip: t("oneclient.chat.groups.options"),
                         on_press: EventHandler::new(|_| {}),
                     })
-            }))
-            .maybe_child(context)
+                    .into_element(),
+            );
+        }
+        if let Some(context) = context {
+            row.push(context);
+        }
+
+        rect()
+            .horizontal()
+            .width(Size::fill())
+            .padding(crate::rtl::gaps(
+                12.,
+                10.,
+                12.,
+                if self.show_back { 8. } else { 16. },
+            ))
+            .spacing(10.)
+            .content(Content::Flex)
+            .cross_align(Alignment::Center)
+            .border(edge_border(colors::component_border(), 0., 0., 1.))
+            .children(crate::rtl::row(row))
     }
 }
 
 fn message_grid(head: Option<Uuid>, gap: f32, body: impl IntoElement) -> impl IntoElement {
+    let head = rect().width(Size::px(28.)).maybe_child(head.map(|player| {
+        Avatar::new(player.to_string())
+            .size(28.)
+            .radius(CHIP_RADIUS_PX)
+    }));
+    let content = rect()
+        .vertical()
+        .width(Size::flex(1.0))
+        .spacing(4.)
+        .child(body);
+
     rect()
         .horizontal()
         .width(Size::fill())
         .margin(Gaps::new(gap, 0., 0., 0.))
         .spacing(10.)
         .content(Content::Flex)
-        .child(rect().width(Size::px(28.)).maybe_child(head.map(|player| {
-            Avatar::new(player.to_string())
-                .size(28.)
-                .radius(CHIP_RADIUS_PX)
-        })))
-        .child(
-            rect()
-                .vertical()
-                .width(Size::flex(1.0))
-                .spacing(4.)
-                .child(body),
-        )
+        .children(crate::rtl::row(vec![
+            head.into_element(),
+            content.into_element(),
+        ]))
 }
 
 fn sender_line(name: String, time: Option<String>, edited: bool) -> impl IntoElement {
-    rect()
-        .horizontal()
-        .spacing(6.)
-        .cross_align(Alignment::End)
-        .child(
-            label()
-                .text(name)
-                .font_size(text_size(12.))
-                .font_weight(FontWeight::MEDIUM)
-                .color(colors::fg_primary()),
-        )
-        .maybe_child(time.map(|time| {
+    let mut children: Vec<Element> = vec![label()
+        .text(name)
+        .font_size(text_size(12.))
+        .font_weight(FontWeight::MEDIUM)
+        .color(colors::fg_primary())
+        .into_element()];
+    if let Some(time) = time {
+        children.push(
             label()
                 .text(time)
                 .font_size(text_size(10.))
                 .color(colors::fg_secondary())
-        }))
-        .maybe_child(edited.then(|| {
+                .into_element(),
+        );
+    }
+    if edited {
+        children.push(
             label()
                 .text(t("oneclient.chat.thread.edited"))
                 .font_size(text_size(10.))
                 .color(colors::fg_secondary())
-        }))
+                .into_element(),
+        );
+    }
+
+    rect()
+        .horizontal()
+        .spacing(6.)
+        .cross_align(Alignment::End)
+        .children(crate::rtl::row(children))
 }
 
 #[derive(PartialEq)]
