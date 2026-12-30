@@ -1119,6 +1119,9 @@ fn mod_list(ox: f32, oy: f32, s: f32, mods: &[(String, String)]) -> impl IntoEle
                                 .text(name)
                                 .font_family(font())
                                 .font_size(15. * s)
+                                // the mod's own name is written in Latin, in the column the
+                                // design gave it, whatever the launcher's language is
+                                .text_align(TextAlign::Left)
                                 .line_height(1.25)
                                 .max_lines(1)
                                 .text_overflow(TextOverflow::Ellipsis)
@@ -1137,6 +1140,7 @@ fn mod_list(ox: f32, oy: f32, s: f32, mods: &[(String, String)]) -> impl IntoEle
                                 .text(version)
                                 .font_family(font())
                                 .font_size(13. * s)
+                                .text_align(TextAlign::Left)
                                 .line_height(1.25)
                                 .max_lines(1)
                                 .color(Color::from_rgb(104, 104, 116)),
