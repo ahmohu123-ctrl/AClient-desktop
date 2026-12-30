@@ -127,8 +127,10 @@ impl Component for GenericPromptOverlay {
             .content(Content::Flex)
             .width(Size::fill())
             .spacing(8.)
-            .child(secondary)
-            .child(primary);
+            .children(crate::rtl::row(vec![
+                secondary.into_element(),
+                primary.into_element(),
+            ]));
         let buttons = if stacked {
             stack
                 .maybe_child(dismiss_button)
