@@ -328,6 +328,14 @@ jobs:
           [Shot]::Click(883, 58)
           Start-Sleep -Milliseconds 2500
           Shot $h2 "browse-ar-1440x900.png"
+
+          # the chat panel, opened the way a person opens it: the social button in the bar,
+          # which sits on the left edge of the Arabic bar
+          [void][Shot]::SetForegroundWindow($h2)
+          Start-Sleep -Milliseconds 400
+          [Shot]::Click(58, 40)
+          Start-Sleep -Milliseconds 2500
+          Shot $h2 "chat-ar-1440x900.png"
           Stop-Process -Id $ar.Id -Force -ErrorAction SilentlyContinue
           Remove-Item Env:\ACLINTE_LANG
 
@@ -873,4 +881,5 @@ jobs:
             home-ar-1440x900.png
             settings-ar-1440x900.png
             browse-ar-1440x900.png
+            chat-ar-1440x900.png
           if-no-files-found: warn
