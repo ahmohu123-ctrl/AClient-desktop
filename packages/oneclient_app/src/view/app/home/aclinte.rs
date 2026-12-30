@@ -148,7 +148,7 @@ fn idle_steps(it: f32, steps: &[(f32, f32)], turn: f32) -> f32 {
 fn idle_sway(it: f32) -> f32 {
     // (hold in seconds, lean in degrees); the sum is the period, about a minute
     const STEPS: [(f32, f32); 12] = [
-        (4.6, 0.0),
+        (1.2, 0.0),
         (3.1, 0.5),
         (5.2, 0.42),
         (2.7, -0.3),
@@ -168,7 +168,7 @@ fn idle_sway(it: f32) -> f32 {
 /// move together: it looks one way, holds, comes back.
 fn idle_head(it: f32) -> f32 {
     const STEPS: [(f32, f32); 10] = [
-        (3.2, 0.0),
+        (0.8, 0.0),
         (2.4, 3.5),
         (4.8, 3.0),
         (2.1, -2.6),
@@ -185,7 +185,7 @@ fn idle_head(it: f32) -> f32 {
 /// A blink every few seconds, on two uneven clocks so it never lands on a beat. The
 /// window is about two frames at 30 fps.
 fn idle_blink(it: f32) -> bool {
-    (it / 3.9).fract() < 0.018 || (it / 6.7 + 0.41).fract() < 0.014
+    (it / 1.9).fract() < 0.032 || (it / 2.7 + 0.55).fract() < 0.028
 }
 
 /// Frames this window actually painted, for the capture diagnostics.
