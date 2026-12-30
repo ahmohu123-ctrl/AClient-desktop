@@ -174,6 +174,22 @@ jobs:
             [DllImport("user32.dll", CharSet = CharSet.Ansi)] public static extern int ChangeDisplaySettings(ref DEVMODE m, int f);
             [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool repaint);
             [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, IntPtr e);
+            /// Clicks once at a point inside the window, the way a hand does.
+            public static void Click(int x, int y) {
+              SetCursorPos(x, y);
+              System.Threading.Thread.Sleep(150);
+              mouse_event(0x0002, 0, 0, 0, IntPtr.Zero);
+              System.Threading.Thread.Sleep(80);
+              mouse_event(0x0004, 0, 0, 0, IntPtr.Zero);
+            }
+            /// Presses one key.
+            public static void Key(byte vk) {
+              keybd_event(vk, 0, 0, IntPtr.Zero);
+              System.Threading.Thread.Sleep(60);
+              keybd_event(vk, 0, 2, IntPtr.Zero);
+            }
             [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
             [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
             [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
@@ -301,6 +317,17 @@ jobs:
           [void][Shot]::KeyCombo(0x11, 0xBC)
           Start-Sleep -Milliseconds 2000
           Shot $h2 "settings-ar-1440x900.png"
+
+          # and the browser, reached the way a person reaches it: back to the home screen,
+          # then the mockup's own "library" tab
+          [void][Shot]::SetForegroundWindow($h2)
+          Start-Sleep -Milliseconds 400
+          [Shot]::Key(0x1B)
+          Start-Sleep -Milliseconds 1200
+          [void][Shot]::SetForegroundWindow($h2)
+          [Shot]::Click(883, 58)
+          Start-Sleep -Milliseconds 2500
+          Shot $h2 "browse-ar-1440x900.png"
           Stop-Process -Id $ar.Id -Force -ErrorAction SilentlyContinue
           Remove-Item Env:\ACLINTE_LANG
 
@@ -845,4 +872,5 @@ jobs:
             diff.png
             home-ar-1440x900.png
             settings-ar-1440x900.png
+            browse-ar-1440x900.png
           if-no-files-found: warn
