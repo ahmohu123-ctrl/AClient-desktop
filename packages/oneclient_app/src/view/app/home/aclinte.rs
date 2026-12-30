@@ -793,7 +793,11 @@ impl Component for AClinteHome {
                 500.,
                 2.,
                 (64, 64, 74),
-                &format!("{mod_count} {}", t("oneclient.home.total")),
+                &if crate::i18n::rtl() {
+                    format!("{} {mod_count}", t("oneclient.home.total"))
+                } else {
+                    format!("{mod_count} {}", t("oneclient.home.total"))
+                },
                 s,
                 ft,
                 140.,
@@ -946,7 +950,11 @@ fn subtitle(mc_version: &str) -> String {
     if mc_version.is_empty() {
         String::new()
     } else {
-        format!("{mc_version} {}", crate::i18n::t("oneclient.home.release"))
+        if crate::i18n::rtl() {
+            format!("{} {mc_version}", crate::i18n::t("oneclient.home.release"))
+        } else {
+            format!("{mc_version} {}", crate::i18n::t("oneclient.home.release"))
+        }
     }
 }
 
@@ -990,6 +998,9 @@ fn plain(
         .font_size(size * s)
         .font_weight(FontWeight::from(weight as i32))
         .letter_spacing(if rtl { 0. } else { spacing * s })
+        // the mockup places every label at a measured spot; the window-wide right alignment
+        // would pull it out of the box the mockup drew, so the design keeps its own edge
+        .text_align(TextAlign::Left)
         .line_height(1.25)
         .max_lines(1)
         .color(Color::from_rgb(color.0, color.1, color.2))
