@@ -514,7 +514,7 @@ pub fn rounded(radius: f32) -> CornerRadius {
 }
 
 pub fn load_fonts() -> Vec<(Cow<'static, str>, Bytes)> {
-    const FONTS: [(&str, &str); 16] = [
+    const FONTS: [(&str, &str); 19] = [
         (DEFAULT_FONT, "fonts/Poppins/Poppins-Bold.ttf"),
         (DEFAULT_FONT, "fonts/Poppins/Poppins-BoldItalic.ttf"),
         (DEFAULT_FONT, "fonts/Poppins/Poppins-SemiBold.ttf"),
