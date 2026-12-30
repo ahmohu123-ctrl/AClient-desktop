@@ -280,6 +280,30 @@ jobs:
           Start-Sleep -Milliseconds 900
           Shot $h1 "home-1920x1080.png"
 
+          # the same two screens in Arabic. The language can be forced for a capture, so a
+          # build that has to show the translation does not depend on the settings file.
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 3
+          Write-Host "display: $([Shot]::Set(1440,900))"
+          $env:ACLINTE_LANG = "ar_SA"
+          $ar = Start-Process -FilePath "target\release\AClinte.exe" -PassThru
+          Start-Sleep -Seconds 25
+          $ar.Refresh()
+          $h2 = $ar.MainWindowHandle
+          if ($h2 -eq [IntPtr]::Zero) { throw "no main window handle for the Arabic run" }
+          [void][Shot]::ShowWindow($h2, 9)
+          Write-Host "arabic window sized to 1440x900: $(Wait-Size $h2 1440 900)"
+          [void][Shot]::SetForegroundWindow($h2)
+          Start-Sleep -Milliseconds 1200
+          Shot $h2 "home-ar-1440x900.png"
+          [void][Shot]::SetForegroundWindow($h2)
+          Start-Sleep -Milliseconds 400
+          [void][Shot]::KeyCombo(0x11, 0xBC)
+          Start-Sleep -Milliseconds 2000
+          Shot $h2 "settings-ar-1440x900.png"
+          Stop-Process -Id $ar.Id -Force -ErrorAction SilentlyContinue
+          Remove-Item Env:\ACLINTE_LANG
+
           $diag = Join-Path $env:TEMP "aclinte-home-diag.txt"
           if (Test-Path $diag) { Write-Host "character diag: $(Get-Content $diag -Raw)" } else { Write-Host "character diag: file not written" }
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
@@ -819,4 +843,6 @@ jobs:
             sound.raw
             take-raw.mp4
             diff.png
+            home-ar-1440x900.png
+            settings-ar-1440x900.png
           if-no-files-found: warn
