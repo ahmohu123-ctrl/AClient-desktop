@@ -716,7 +716,7 @@ fn tab_strip(
 
     rect()
         .width(Size::fill())
-        .padding(Gaps::new(0., 16., 8., 16.))
+        .padding(crate::rtl::gaps(0., 16., 8., 16.))
         .child(
             rect()
                 .horizontal()
@@ -726,13 +726,17 @@ fn tab_strip(
                 .content(Content::Flex)
                 .corner_radius(rounded(ROW_RADIUS_PX))
                 .background(colors::component_bg())
-                .child(tab(PanelTab::Chats, t("oneclient.chat.tabs.chats"), unread))
-                .child(tab(
-                    PanelTab::Friends,
-                    t("oneclient.chat.tabs.friends"),
-                    incoming,
-                ))
-                .child(tab(PanelTab::Groups, t("oneclient.chat.tabs.groups"), 0))
+                .children(crate::rtl::row(vec![
+                    tab(PanelTab::Chats, t("oneclient.chat.tabs.chats"), unread)
+                        .into_element(),
+                    tab(
+                        PanelTab::Friends,
+                        t("oneclient.chat.tabs.friends"),
+                        incoming,
+                    )
+                    .into_element(),
+                    tab(PanelTab::Groups, t("oneclient.chat.tabs.groups"), 0).into_element(),
+                ]))
                 .maybe_child(special.map(|unread| {
                     tab(PanelTab::Special, t("oneclient.chat.tabs.special"), unread)
                 })),
@@ -935,11 +939,13 @@ impl Component for ChatRow {
             .on_pointer_over(move |_| hovered.set(true))
             .on_pointer_out(move |_| hovered.set(false))
             .on_press(move |_| open_chat(&dispatch, view, group_id))
-            .child(match counterpart {
-                Some(player) => head_with_dot(player, 32., presence_color(online)).into_element(),
-                None => group_heads(&self.conversation.members).into_element(),
-            })
-            .child(
+            .children(crate::rtl::row(vec![
+                match counterpart {
+                    Some(player) => {
+                        head_with_dot(player, 32., presence_color(online)).into_element()
+                    }
+                    None => group_heads(&self.conversation.members).into_element(),
+                },
                 rect()
                     .vertical()
                     .width(Size::flex(1.0))
@@ -951,7 +957,7 @@ impl Component for ChatRow {
                             .spacing(8.)
                             .content(Content::Flex)
                             .cross_align(Alignment::Center)
-                            .child(
+                            .children(crate::rtl::row(vec![
                                 label()
                                     .text(title)
                                     .font_size(text_size(14.))
@@ -963,14 +969,14 @@ impl Component for ChatRow {
                                     .color(colors::fg_primary())
                                     .width(Size::flex(1.0))
                                     .max_lines(1)
-                                    .text_overflow(TextOverflow::Ellipsis),
-                            )
-                            .child(
+                                    .text_overflow(TextOverflow::Ellipsis)
+                                    .into_element(),
                                 label()
                                     .text(time)
                                     .font_size(text_size(11.))
-                                    .color(colors::fg_secondary()),
-                            ),
+                                    .color(colors::fg_secondary())
+                                    .into_element(),
+                            ])),
                     )
                     .child(
                         rect()
@@ -979,8 +985,8 @@ impl Component for ChatRow {
                             .spacing(8.)
                             .content(Content::Flex)
                             .cross_align(Alignment::Center)
-                            .child(
-                                label()
+                            .children({
+                                let mut line: Vec<Element> = vec![label()
                                     .text(preview.unwrap_or_else(|| {
                                         t("oneclient.chat.list.no_messages").to_string()
                                     }))
@@ -988,17 +994,23 @@ impl Component for ChatRow {
                                     .color(colors::fg_secondary())
                                     .width(Size::flex(1.0))
                                     .max_lines(1)
-                                    .text_overflow(TextOverflow::Ellipsis),
-                            )
-                            .maybe_child(unread.then(|| {
-                                rect()
-                                    .width(Size::px(8.))
-                                    .height(Size::px(8.))
-                                    .corner_radius(rounded(4.))
-                                    .background(colors::brand())
-                            })),
-                    ),
-            )
+                                    .text_overflow(TextOverflow::Ellipsis)
+                                    .into_element()];
+                                if unread {
+                                    line.push(
+                                        rect()
+                                            .width(Size::px(8.))
+                                            .height(Size::px(8.))
+                                            .corner_radius(rounded(4.))
+                                            .background(colors::brand())
+                                            .into_element(),
+                                    );
+                                }
+                                crate::rtl::row(line)
+                            }),
+                    )
+                    .into_element(),
+            ]))
             .into_element()
     }
 }
