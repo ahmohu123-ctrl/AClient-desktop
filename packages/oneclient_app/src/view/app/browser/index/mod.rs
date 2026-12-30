@@ -499,8 +499,10 @@ impl Component for BrowserBody {
                     .width(Size::fill())
                     .height(Size::flex(1.0))
                     .spacing(24.)
-                    .child(
-                        rect()
+                    // the categories column reads on the right in Arabic; it is pinned there
+                    // because a fixed-width column loses its width when it is not first
+                    .children({
+                        let categories = rect()
                             .vertical()
                             .width(Size::px(CATEGORY_SIDEBAR_W))
                             .height(Size::fill())
@@ -509,15 +511,31 @@ impl Component for BrowserBody {
                                     categories: all_categories,
                                     selected: selected_categories,
                                 })
-                            }),
-                    )
+                            })
+                            .into_element();
+                        let categories = if crate::i18n::rtl() {
+                            rect()
+                                .position(Position::new_absolute().top(0.).right(0.))
+                                .width(Size::px(CATEGORY_SIDEBAR_W))
+                                .height(Size::fill())
+                                .child(categories)
+                                .into_element()
+                        } else {
+                            categories
+                        };
+                        vec![categories]
+                    })
                     .child(
                         rect()
                             .vertical()
                             .content(Content::Flex)
                             .width(Size::flex(1.0))
+                            .min_width(Size::px(0.))
                             .height(Size::fill())
                             .spacing(12.)
+                            .maybe(crate::i18n::rtl(), |el| {
+                                el.padding(Gaps::new(0., CATEGORY_SIDEBAR_W + 24., 0., 0.))
+                            })
                             .child(results_toolbar(
                                 total,
                                 current_page,
