@@ -48,34 +48,42 @@ fn language_row(code: Option<String>, is_selected: bool, dispatch: Actions) -> i
             let code = code.clone();
             dispatch.edit_settings(|settings| settings.language = code);
         })
-        .child(
-            rect()
-                .vertical()
-                .width(Size::flex(1.0))
-                .spacing(2.)
-                .child(
+        .children(crate::rtl::row({
+            let mut children = vec![
+                rect()
+                    .vertical()
+                    .width(Size::flex(1.0))
+                    .spacing(2.)
+                    .child(
+                        label()
+                            .text(name)
+                            .font_size(text_size(16.))
+                            .font_weight(FontWeight::SEMI_BOLD)
+                            .color(colors::fg_primary()),
+                    )
+                    .into_element(),
+            ];
+            if let Some(percentage) = coverage {
+                children.push(
                     label()
-                        .text(name)
-                        .font_size(text_size(16.))
-                        .font_weight(FontWeight::SEMI_BOLD)
-                        .color(colors::fg_primary()),
-                ),
-        )
-        .maybe_child(coverage.map(|percentage| {
-            label()
-                .text(tf(
-                    "oneclient.onboarding.language.localized",
-                    &[&percentage],
-                ))
-                .font_size(text_size(13.))
-                .color(colors::fg_secondary())
-                .into_element()
-        }))
-        .maybe_child(is_selected.then(|| {
-            Icon::new(IconType::Check)
-                .size(20.)
-                .color(colors::brand())
-                .into_element()
+                        .text(tf(
+                            "oneclient.onboarding.language.localized",
+                            &[&percentage],
+                        ))
+                        .font_size(text_size(13.))
+                        .color(colors::fg_secondary())
+                        .into_element(),
+                );
+            }
+            if is_selected {
+                children.push(
+                    Icon::new(IconType::Check)
+                        .size(20.)
+                        .color(colors::brand())
+                        .into_element(),
+                );
+            }
+            children
         }))
         .into_element()
 }

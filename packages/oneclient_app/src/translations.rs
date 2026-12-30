@@ -139,6 +139,12 @@ pub fn coverage(code: Option<&str>) -> Option<u32> {
 }
 
 pub fn init(language: Option<String>) {
+    // A build that has to photograph the launcher in another language says so here,
+    // the same way the capture pins the idle pose.
+    let language = std::env::var("ACLINTE_LANG")
+        .ok()
+        .filter(|code| !code.trim().is_empty())
+        .or(language);
     if let Some(manifest) = cached_manifest() {
         *AVAILABLE.write().unwrap_or_else(|e| e.into_inner()) =
             manifest.0.files.into_keys().collect();

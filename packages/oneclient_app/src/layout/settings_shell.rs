@@ -212,7 +212,7 @@ impl Component for SettingsShell {
             vec![
                 rect()
                     .width(Size::fill())
-                    .offset_x(-(1.0 - p) * SHIFT_PX)
+                    .offset_x(crate::rtl::lead(-(1.0 - p) * SHIFT_PX))
                     .opacity(p)
                     .child(Outlet::<Route>::new())
                     .into_element(),
@@ -226,10 +226,10 @@ impl Component for SettingsShell {
             .width(Size::fill())
             .height(Size::fill())
             .overflow(Overflow::Clip)
-            .padding(Gaps::new(0., 40., 40., 32.))
+            .padding(crate::rtl::gaps(Gaps::new(0., 40., 40., 32.)))
             .spacing(40.)
-            .child(sidebar(active, changelog_unread))
-            .child(
+            .children(crate::rtl::row(vec![
+                sidebar(active, changelog_unread).into_element(),
                 rect()
                     .vertical()
                     .width(Size::flex(1.0))
@@ -253,8 +253,9 @@ impl Component for SettingsShell {
                                 SETTINGS_SCROLL_CTX.with(|cell| *cell.borrow_mut() = Some(ctx));
                             })
                             .children(children),
-                    ),
-            )
+                    )
+                    .into_element(),
+            ]))
     }
 }
 
@@ -273,16 +274,17 @@ fn content_header(title: String, search: State<String>, mut width: State<f32>) -
                 width.set(next);
             }
         })
-        .child(
+        .children(crate::rtl::row(vec![
             label()
                 .text(title)
                 .font_size(text_size(30.))
                 .font_weight(FontWeight::SEMI_BOLD)
                 .max_lines(1)
                 .width(Size::flex(1.0))
-                .color(colors::fg_primary()),
-        )
-        .child(search_box(search, search_width))
+                .color(colors::fg_primary())
+                .into_element(),
+            search_box(search, search_width).into_element(),
+        ]))
 }
 
 fn search_width_for(header_width: f32) -> f32 {

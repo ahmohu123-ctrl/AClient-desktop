@@ -26,6 +26,7 @@ mod notifications;
 pub mod platform;
 pub mod recovery;
 mod routes;
+pub mod rtl;
 pub mod sound;
 pub mod state;
 pub mod theme;

@@ -111,8 +111,10 @@ fn settings_row_inner(
         .maybe(danger, |el| {
             el.border(border_all_color(1., colors::danger().with_a(128)))
         })
-        .child(Icon::new(icon).maybe(danger, |icon| icon.color(colors::danger())))
-        .child(
+        .children(crate::rtl::row(vec![
+            Icon::new(icon)
+                .maybe(danger, |icon| icon.color(colors::danger()))
+                .into_element(),
             rect()
                 .vertical()
                 .width(Size::flex(1.0))
@@ -129,9 +131,10 @@ fn settings_row_inner(
                         .text(description)
                         .font_size(text_size(12.))
                         .color(colors::fg_secondary()),
-                ),
-        )
-        .child(trailing)
+                )
+                .into_element(),
+            trailing.into_element(),
+        ]))
         .into_element()
 }
 
