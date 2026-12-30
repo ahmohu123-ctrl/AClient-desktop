@@ -65,9 +65,11 @@ impl Component for Navbar {
                             navbar_width.set(next);
                         }
                     })
-                    .child(navbar_left(show_logo, over_art))
-                    .child(navbar_center(!show_logo))
-                    .child(NavbarRight { over_art }),
+                    .children(crate::rtl::row(vec![
+                        navbar_left(show_logo, over_art).into_element(),
+                        navbar_center(!show_logo).into_element(),
+                        NavbarRight { over_art }.into_element(),
+                    ])),
             )
             .child(
                 rect()
