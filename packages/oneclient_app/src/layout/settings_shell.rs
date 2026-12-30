@@ -221,15 +221,31 @@ impl Component for SettingsShell {
             search_results(&query, search)
         };
 
+        // In a right-to-left language the tabs sit on the right. Freya has no RTL mode and a
+        // fixed-width column loses its width when it is not the first child of the row, so
+        // the tabs are pinned to the right edge and the content keeps a column free for them.
+        let rtl = crate::i18n::rtl();
+        let tabs = sidebar(active, changelog_unread).into_element();
+        let tabs = if rtl {
+            rect()
+                .position(Position::new_absolute().top(16.).right(40.))
+                .width(Size::px(SIDEBAR_WIDTH_PX))
+                .height(Size::fill())
+                .child(tabs)
+                .into_element()
+        } else {
+            tabs
+        };
+
         rect()
             .horizontal()
             .width(Size::fill())
             .height(Size::fill())
             .overflow(Overflow::Clip)
-            .padding(crate::rtl::gaps(0., 40., 40., 32.))
+            .padding(Gaps::new(0., 40., 40., 32.))
             .spacing(40.)
-            .children(crate::rtl::row(vec![
-                sidebar(active, changelog_unread).into_element(),
+            .children(vec![
+                tabs,
                 rect()
                     .vertical()
                     .width(Size::flex(1.0))
@@ -237,6 +253,9 @@ impl Component for SettingsShell {
                     .height(Size::fill())
                     .overflow(Overflow::Clip)
                     .spacing(24.)
+                    .maybe(rtl, |el| {
+                        el.padding(Gaps::new(0., SIDEBAR_WIDTH_PX + 40., 0., 0.))
+                    })
                     .child(content_header(
                         active.label().to_string(),
                         search,
@@ -256,7 +275,7 @@ impl Component for SettingsShell {
                             .children(children),
                     )
                     .into_element(),
-            ]))
+            ])
     }
 }
 
