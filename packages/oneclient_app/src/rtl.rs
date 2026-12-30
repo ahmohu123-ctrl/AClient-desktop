@@ -21,13 +21,12 @@ pub fn row(children: Vec<Element>) -> Vec<Element> {
     }
 }
 
-/// The same gaps, with the left and right sides swapped when the language reads right
-/// to left.
-pub fn gaps(gaps: Gaps) -> Gaps {
+/// Padding, with the left and right sides swapped when the language reads right to left.
+pub fn gaps(top: f32, right: f32, bottom: f32, left: f32) -> Gaps {
     if i18n::rtl() {
-        Gaps::new(gaps.top, gaps.left, gaps.bottom, gaps.right)
+        Gaps::new(top, left, bottom, right)
     } else {
-        gaps
+        Gaps::new(top, right, bottom, left)
     }
 }
 

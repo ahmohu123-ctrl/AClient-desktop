@@ -226,7 +226,7 @@ impl Component for SettingsShell {
             .width(Size::fill())
             .height(Size::fill())
             .overflow(Overflow::Clip)
-            .padding(crate::rtl::gaps(Gaps::new(0., 40., 40., 32.)))
+            .padding(crate::rtl::gaps(0., 40., 40., 32.))
             .spacing(40.)
             .children(crate::rtl::row(vec![
                 sidebar(active, changelog_unread).into_element(),
