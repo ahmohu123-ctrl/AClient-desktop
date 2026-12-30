@@ -1,0 +1,35 @@
+name: AClinte check
+
+# A compile check without the capture. The preview workflow needs a release build, a
+# display and six minutes of recording, which is far too slow to iterate a compile
+# error on; this one just asks the compiler.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+concurrency:
+  group: aclinte-check
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install LLVM for skia-bindings
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          choco install llvm --no-progress -y
+          echo "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+
+      - name: Check the launcher compiles
+        timeout-minutes: 60
+        run: cargo check -p oneclient_app

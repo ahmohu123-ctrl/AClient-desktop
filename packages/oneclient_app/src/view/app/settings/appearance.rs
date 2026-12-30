@@ -449,8 +449,8 @@ fn volume_slider(mut volume: State<f32>) -> impl IntoElement {
         let value = ((point.x - track.min_x()) / width).clamp(0., 1.) as f32;
         volume.set(value);
     };
-    let pick_down = pick.clone();
-    let pick_move = pick.clone();
+    let mut pick_down = pick.clone();
+    let mut pick_move = pick.clone();
     let filled = *volume.read();
     rect()
         .horizontal()

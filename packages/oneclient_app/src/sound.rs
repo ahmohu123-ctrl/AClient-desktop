@@ -16,7 +16,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Mutex, OnceLock};
 
 use rodio::buffer::SamplesBuffer;
-use rodio::{DeviceSinkBuilder, MixerDeviceSink, Source};
+use rodio::{DeviceSinkBuilder, MixerDeviceSink, Player, Source};
 
 use crate::AppAssets;
 
@@ -196,13 +196,12 @@ fn audio_thread(rx: Receiver<(Cue, f32)>) {
             continue;
         };
         let source = SamplesBuffer::new(clip.channels, clip.rate, clip.samples.clone());
-        match rodio::play(mixer, source) {
-            Ok(player) => {
-                player.set_volume(cue.gain() * volume());
-                player.detach();
-            }
-            Err(err) => tracing::debug!("cue {} did not play: {err}", cue.name()),
-        }
+        // the mixer's own player: the clip is already decoded, so it goes straight in
+        // and the player mixes it with whatever else is sounding
+        let player = Player::connect_new(mixer);
+        player.set_volume(cue.gain() * volume());
+        player.append(source);
+        player.detach();
     }
 }
 
