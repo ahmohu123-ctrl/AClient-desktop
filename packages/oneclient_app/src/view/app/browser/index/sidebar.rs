@@ -117,8 +117,10 @@ impl Component for CategoryRow {
             .on_press(move |_| on_toggle.call(()))
             .child(
                 label()
-                    .text(capitalize(&self.name))
+                    .text(category_label(&self.name))
                     .font_size(text_size(12.))
+                    .width(Size::fill())
+                    .text_overflow(TextOverflow::Ellipsis)
                     .max_lines(1)
                     .font_weight(if selected {
                         FontWeight::MEDIUM
@@ -127,5 +129,54 @@ impl Component for CategoryRow {
                     })
                     .color(color),
             )
+    }
+}
+
+/// The providers hand categories over in English. A screen reading Arabic says them in
+/// Arabic; anything without a name here keeps the provider's own word.
+fn category_label(name: &str) -> String {
+    let arabic = match name.to_ascii_lowercase().as_str() {
+        "adventure" => "مغامرة",
+        "audio" => "صوت",
+        "blocks" => "بلوكات",
+        "buffs" => "تعزيزات",
+        "combat" => "قتال",
+        "core-shaders" => "شيدرز أساسية",
+        "cursed" => "ملعون",
+        "decoration" => "ديكور",
+        "economy" => "اقتصاد",
+        "entities" => "كيانات",
+        "environment" => "بيئة",
+        "equipment" => "معدات",
+        "foliage" => "نباتات",
+        "fonts" => "خطوط",
+        "food" => "أكل",
+        "game-mechanics" => "ميكانيكا اللعب",
+        "gui" => "واجهة",
+        "items" => "عناصر",
+        "library" => "مكتبات",
+        "magic" => "سحر",
+        "management" => "إدارة",
+        "minigame" => "ألعاب مصغرة",
+        "mobs" => "كائنات",
+        "models" => "موديلات",
+        "optimization" => "تحسين الأداء",
+        "realism" => "واقعية",
+        "shaders" => "شيدرز",
+        "simplified" => "مبسّط",
+        "social" => "اجتماعي",
+        "storage" => "تخزين",
+        "technology" => "تقنية",
+        "themed" => "بطابع",
+        "transportation" => "مواصلات",
+        "tweaks" => "تعديلات",
+        "utility" => "أدوات",
+        "worldgen" => "توليد العوالم",
+        _ => return capitalize(name),
+    };
+    if crate::i18n::rtl() {
+        arabic.to_string()
+    } else {
+        capitalize(name)
     }
 }

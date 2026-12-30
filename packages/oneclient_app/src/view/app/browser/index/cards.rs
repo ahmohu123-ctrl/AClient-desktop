@@ -218,8 +218,8 @@ impl Component for PackageCard {
                                 rect()
                                     .horizontal()
                                     .cross_align(Alignment::Center)
-                                    .spacing(5.)
-                                    .child(
+                                    .spacing(6.)
+                                    .children(crate::rtl::row(vec![
                                         label()
                                             .text(tf(
                                                 "oneclient.browser.index.card.author_downloads",
@@ -230,9 +230,12 @@ impl Component for PackageCard {
                                             ))
                                             .font_size(text_size(10.))
                                             .max_lines(1)
-                                            .color(colors::fg_primary().with_a(140)),
-                                    )
-                                    .child(Icon::new(self.item.provider).size(11.)),
+                                            .text_overflow(TextOverflow::Ellipsis)
+                                            .width(Size::flex(1.0))
+                                            .color(colors::fg_primary().with_a(140))
+                                            .into_element(),
+                                        Icon::new(self.item.provider).size(11.).into_element(),
+                                    ])),
                             )
                             .child(
                                 label()

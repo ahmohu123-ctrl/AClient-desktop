@@ -275,6 +275,18 @@ jobs:
           Start-Sleep -Milliseconds 1500
           Shot $h1 "settings-1440x900.png"
 
+          # and the browser, so the English layout can be held next to the Arabic one
+          [void][Shot]::SetForegroundWindow($h1)
+          Start-Sleep -Milliseconds 400
+          [Shot]::Key(0x1B)
+          Start-Sleep -Milliseconds 1200
+          [void][Shot]::SetForegroundWindow($h1)
+          [Shot]::Click(870, 58)
+          Start-Sleep -Milliseconds 2500
+          Shot $h1 "browse-1440x900.png"
+          [Shot]::Key(0x1B)
+          Start-Sleep -Milliseconds 800
+
           $ff = Start-Process -FilePath "ffmpeg" -ArgumentList @(
             '-y','-f','gdigrab','-framerate','15','-video_size','1440x900','-i','desktop',
             '-t','10','-pix_fmt','yuv420p','home.mp4'
@@ -881,5 +893,6 @@ jobs:
             home-ar-1440x900.png
             settings-ar-1440x900.png
             browse-ar-1440x900.png
+            browse-1440x900.png
             chat-ar-1440x900.png
           if-no-files-found: warn
