@@ -110,7 +110,7 @@ impl Component for NewGroupDialog {
                     rect()
                         .horizontal()
                         .width(Size::fill())
-                        .main_align(Alignment::End)
+                        .main_align(crate::rtl::align_trail())
                         .child(
                             Button::new()
                                 .primary()
@@ -175,7 +175,7 @@ impl Component for AddMembersDialog {
                     rect()
                         .horizontal()
                         .width(Size::fill())
-                        .main_align(Alignment::End)
+                        .main_align(crate::rtl::align_trail())
                         .child(
                             Button::new()
                                 .primary()
@@ -239,7 +239,7 @@ impl Component for RenameGroupDialog {
                     rect()
                         .horizontal()
                         .width(Size::fill())
-                        .main_align(Alignment::End)
+                        .main_align(crate::rtl::align_trail())
                         .child(
                             Button::new()
                                 .primary()
@@ -300,21 +300,21 @@ fn dialog_title(text: &str, on_close: EventHandler<()>) -> impl IntoElement {
         .width(Size::fill())
         .content(Content::Flex)
         .cross_align(Alignment::Center)
-        .child(
+        .children(crate::rtl::row(vec![
             label()
                 .text(text.to_string())
                 .font_size(text_size(16.))
                 .font_weight(FontWeight::SEMI_BOLD)
                 .color(colors::fg_primary())
-                .width(Size::flex(1.0)),
-        )
-        .child(
+                .width(Size::flex(1.0))
+                .into_element(),
             Button::new()
                 .ghost()
                 .icon()
                 .on_press(move |_| on_close.call(()))
-                .child(Icon::new(IconType::XClose).size(16.)),
-        )
+                .child(Icon::new(IconType::XClose).size(16.))
+                .into_element(),
+        ]))
 }
 
 fn dialog(on_close: EventHandler<()>, height: Size, body: Element) -> Element {
