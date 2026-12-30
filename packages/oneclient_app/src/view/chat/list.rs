@@ -188,15 +188,10 @@ impl Component for PanelHeader {
         let close = dispatch;
         let windowed = self.mode == PanelMode::Window;
 
-        rect()
-            .horizontal()
-            .width(Size::fill())
-            .padding(Gaps::new(16., if windowed { 16. } else { 10. }, 12., 16.))
-            .spacing(10.)
-            .content(Content::Flex)
-            .cross_align(Alignment::Center)
-            .child(head_with_dot(self.own_id, 32., dot))
-            .child(
+        // the header reads from the start of the language, but the window buttons stay at
+        // the physical right edge, so only the first three go through the mirror
+        let mut row: Vec<Element> = vec![head_with_dot(self.own_id, 32., dot).into_element()];
+        row.push(
                 rect()
                     .vertical()
                     .width(if windowed {
@@ -235,12 +230,13 @@ impl Component for PanelHeader {
                                     .size(12.)
                                     .color(colors::fg_secondary()),
                             ),
-                    ),
-            )
-            .child(
-                rect()
-                    .horizontal()
-                    .spacing(2.)
+                    )
+                    .into_element(),
+        );
+        row.push(
+            rect()
+                .horizontal()
+                .spacing(2.)
                     .cross_align(Alignment::Center)
                     .maybe_child((self.mode == PanelMode::Launcher).then(|| HeaderButton {
                         icon: IconType::LinkExternal01,
@@ -257,7 +253,22 @@ impl Component for PanelHeader {
                         tooltip: t("oneclient.chat.common.close"),
                         on_press: EventHandler::new(move |_| close.close_social()),
                     })),
-            )
+            .into_element(),
+        );
+
+        rect()
+            .horizontal()
+            .width(Size::fill())
+            .padding(crate::rtl::gaps(
+                16.,
+                if windowed { 16. } else { 10. },
+                12.,
+                16.,
+            ))
+            .spacing(10.)
+            .content(Content::Flex)
+            .cross_align(Alignment::Center)
+            .children(crate::rtl::row(row))
             .maybe_child(windowed.then(|| {
                 rect()
                     .window_drag()
