@@ -34,6 +34,7 @@ use crate::hooks::{
     cluster_content_items, settled_or_loading, use_active_cluster_id, use_cluster_content,
     use_clusters, use_dispatch, use_game_snapshot, use_launcher, use_settings_snapshot,
 };
+use crate::i18n::t;
 use crate::sound::{self, Cue};
 use crate::theme::font;
 use crate::utils::sort_clusters_for_home;
@@ -571,7 +572,7 @@ impl Component for AClinteHome {
                     .position(Position::new_absolute().top(oy + 45. * s).left(ox + 493. * s))
                     .center()
                     .on_press(move |_| open.set(true))
-                    .child(plain(15., 500., 1.6, (236, 236, 242), "Versions", s)),
+                    .child(plain(15., 500., 1.6, (236, 236, 242), t("oneclient.home.tab.versions"), s)),
             )
             .child(
                 rect()
@@ -580,7 +581,7 @@ impl Component for AClinteHome {
                     .position(Position::new_absolute().top(oy + 45. * s).left(ox + 609. * s))
                     .center()
                     .on_press(move |_| show_create.set(true))
-                    .child(plain(15., 500., 1.6, (150, 150, 160), "Create New Profile", s)),
+                    .child(plain(15., 500., 1.6, (150, 150, 160), t("oneclient.home.tab.create"), s)),
             )
             .child(
                 rect()
@@ -595,7 +596,7 @@ impl Component for AClinteHome {
                             pick_cluster: false,
                         });
                     })
-                    .child(plain(15., 500., 1.6, (150, 150, 160), "Mod Library", s)),
+                    .child(plain(15., 500., 1.6, (150, 150, 160), t("oneclient.home.tab.mod_library"), s)),
             )
             .child(
                 rect()
@@ -693,7 +694,7 @@ impl Component for AClinteHome {
                         play_dispatch.launch_cluster(cluster_id);
                     }
                 })
-                .child(plain(21., 500., 7., GREEN, "PLAY", s)),
+                .child(plain(21., 500., 7., GREEN, t("oneclient.home.play"), s)),
         );
 
         // ---- profile card: the instance PLAY launches ----
@@ -744,7 +745,7 @@ impl Component for AClinteHome {
                         let next = !*version_menu.peek();
                         version_menu.set(next);
                     })
-                    .child(plain(12., 500., 2.2, GREEN, "USE", s)),
+                    .child(plain(12., 500., 2.2, GREEN, t("oneclient.home.use"), s)),
             );
 
         if *version_menu.read() {
@@ -780,7 +781,7 @@ impl Component for AClinteHome {
                 500.,
                 2.,
                 (92, 92, 104),
-                "INSTALLED MODS",
+                t("oneclient.home.installed_mods"),
                 s,
                 ft,
                 240.,
@@ -792,7 +793,7 @@ impl Component for AClinteHome {
                 500.,
                 2.,
                 (64, 64, 74),
-                &format!("{mod_count} TOTAL"),
+                &format!("{mod_count} {}", t("oneclient.home.total")),
                 s,
                 ft,
                 140.,
@@ -823,7 +824,7 @@ impl Component for AClinteHome {
                 500.,
                 2.,
                 (92, 92, 104),
-                "LOGIN",
+                t("oneclient.home.login"),
                 s,
                 ft,
                 120.,
@@ -875,7 +876,7 @@ impl Component for AClinteHome {
                 500.,
                 0.2,
                 (222, 222, 228),
-                "Offline Login",
+                t("oneclient.home.offline_login"),
                 s,
                 ft,
                 160.,
@@ -905,7 +906,7 @@ impl Component for AClinteHome {
                 500.,
                 0.2,
                 (222, 222, 228),
-                "Microsoft Login",
+                t("oneclient.home.microsoft_login"),
                 s,
                 ft,
                 170.,
@@ -945,7 +946,7 @@ fn subtitle(mc_version: &str) -> String {
     if mc_version.is_empty() {
         String::new()
     } else {
-        format!("{mc_version} release")
+        format!("{mc_version} {}", crate::i18n::t("oneclient.home.release"))
     }
 }
 
@@ -980,12 +981,16 @@ fn plain(
     content: &str,
     s: f32,
 ) -> impl IntoElement {
+    // Arabic letters join, so the mockup's letter spacing would pull them apart; the text
+    // also reads from the right inside the box the design gave it.
+    let rtl = crate::i18n::rtl();
     label()
         .text(content.to_string())
         .font_family(font())
         .font_size(size * s)
         .font_weight(FontWeight::from(weight as i32))
-        .letter_spacing(spacing * s)
+        .letter_spacing(if rtl { 0. } else { spacing * s })
+        .text_align(crate::i18n::text_align())
         .line_height(1.25)
         .max_lines(1)
         .color(Color::from_rgb(color.0, color.1, color.2))
