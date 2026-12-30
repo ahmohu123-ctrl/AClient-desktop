@@ -287,7 +287,7 @@ jobs:
           Write-Host "display: $([Shot]::Set(1440,900))"
           $env:ACLINTE_LANG = "ar_SA"
           $ar = Start-Process -FilePath "target\release\AClinte.exe" -PassThru
-          Start-Sleep -Seconds 25
+          Start-Sleep -Seconds 40
           $ar.Refresh()
           $h2 = $ar.MainWindowHandle
           if ($h2 -eq [IntPtr]::Zero) { throw "no main window handle for the Arabic run" }

@@ -981,8 +981,8 @@ fn plain(
     content: &str,
     s: f32,
 ) -> impl IntoElement {
-    // Arabic letters join, so the mockup's letter spacing would pull them apart; the text
-    // also reads from the right inside the box the design gave it.
+    // Arabic letters join, so the mockup's letter spacing would pull them apart. The boxes
+    // keep the mockup's own alignment: the design does not change, only the language does.
     let rtl = crate::i18n::rtl();
     label()
         .text(content.to_string())
@@ -990,7 +990,6 @@ fn plain(
         .font_size(size * s)
         .font_weight(FontWeight::from(weight as i32))
         .letter_spacing(if rtl { 0. } else { spacing * s })
-        .text_align(crate::i18n::text_align())
         .line_height(1.25)
         .max_lines(1)
         .color(Color::from_rgb(color.0, color.1, color.2))
