@@ -132,11 +132,12 @@ fn idle_steps(it: f32, steps: &[(f32, f32)], turn: f32) -> f32 {
     let mut u = it.rem_euclid(total);
     let mut prev = 0.;
     for (hold, value) in steps {
-        if u < *hold {
+        let (hold, value) = (*hold, *value);
+        if u < hold {
             return prev + (value - prev) * eio(clamp01(u / turn));
         }
         u -= hold;
-        prev = *value;
+        prev = value;
     }
     prev
 }
