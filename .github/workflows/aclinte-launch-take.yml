@@ -269,12 +269,166 @@ jobs:
           }
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
 
+      - name: Give the game a software OpenGL (Mesa) next to its java
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Continue"
+          try {
+            $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/pal1000/mesa-dist-win/releases/latest" -Headers @{ Authorization = "Bearer $env:GITHUB_TOKEN"; "User-Agent" = "aclinte-take" }
+            $asset = $rel.assets | Where-Object { $_.name -like "*release-msvc.7z" } | Select-Object -First 1
+            if (-not $asset) { $asset = $rel.assets | Where-Object { $_.name -like "*.7z" } | Select-Object -First 1 }
+            Write-Host "mesa asset: $($asset.name)"
+            Invoke-WebRequest -Uri $asset.browser_download_url -OutFile mesa.7z
+            & 7z x mesa.7z -omesa -y | Select-Object -Last 2
+          } catch { Write-Host "mesa download failed: $_" }
+          $dll = Get-ChildItem mesa -Recurse -Filter opengl32.dll -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match "x64" } | Select-Object -First 1
+          if (-not $dll) { $dll = Get-ChildItem mesa -Recurse -Filter opengl32.dll -ErrorAction SilentlyContinue | Select-Object -First 1 }
+          if (-not $dll) { Write-Host "no opengl32.dll in the mesa package"; exit 0 }
+          Write-Host "mesa opengl32: $($dll.FullName)"
+          $targets = @()
+          foreach ($name in @("AClinte", "AClinte-dev")) {
+            $base = Join-Path $env:APPDATA "AClinte\$name\metadata\java"
+            if (Test-Path $base) { $targets += Get-ChildItem $base -Recurse -Filter java.exe | ForEach-Object { $_.DirectoryName } }
+          }
+          foreach ($t in $targets) {
+            Write-Host "java bin: $t"
+            Copy-Item $dll.FullName (Join-Path $t "opengl32.dll") -Force
+            $glapi = Get-ChildItem (Split-Path $dll.FullName) -Filter "libglapi.dll" -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($glapi) { Copy-Item $glapi.FullName (Join-Path $t "libglapi.dll") -Force }
+          }
+          Write-Host "mesa placed in $($targets.Count) java folder(s)"
+
+      - name: "Second take: press PLAY again with Mesa in place, and film the game opening"
+        if: always()
+        timeout-minutes: 20
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type @"
+          using System;
+          using System.Text;
+          using System.Collections.Generic;
+          using System.Runtime.InteropServices;
+          public class Take2 {
+            [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, IntPtr dwExtraInfo);
+            [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+            [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+            [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool repaint);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, IntPtr e);
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+            [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n);
+            [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr p);
+            public delegate bool EnumProc(IntPtr h, IntPtr p);
+            public static List<string> Titles() {
+              List<string> found = new List<string>();
+              EnumWindows(delegate(IntPtr h, IntPtr p) {
+                if (!IsWindowVisible(h)) return true;
+                StringBuilder sb = new StringBuilder(512);
+                GetWindowTextW(h, sb, 512);
+                string t = sb.ToString();
+                if (t.Length > 0) {
+                  RECT r; GetWindowRect(h, out r);
+                  found.Add(t + " | " + (r.Right - r.Left) + "x" + (r.Bottom - r.Top) + " | " + h.ToInt64());
+                }
+                return true;
+              }, IntPtr.Zero);
+              return found;
+            }
+            public static void Click(int x, int y) {
+              SetCursorPos(x, y);
+              System.Threading.Thread.Sleep(150);
+              mouse_event(0x0002, 0, 0, 0, IntPtr.Zero);
+              System.Threading.Thread.Sleep(80);
+              mouse_event(0x0004, 0, 0, 0, IntPtr.Zero);
+            }
+          }
+          "@
+          function Shot2([IntPtr]$h, [string]$name) {
+            $r = New-Object Take2+RECT
+            [void][Take2]::GetClientRect($h, [ref]$r)
+            $pt = New-Object Take2+POINT
+            [void][Take2]::ClientToScreen($h, [ref]$pt)
+            $w = $r.Right - $r.Left
+            $hh = $r.Bottom - $r.Top
+            if ($w -le 0 -or $hh -le 0) { Write-Host "no size for $name"; return }
+            $bmp = New-Object System.Drawing.Bitmap $w, $hh
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $hdc = $g.GetHdc()
+            $ok = [Take2]::PrintWindow($h, $hdc, 2)
+            $g.ReleaseHdc($hdc)
+            if (-not $ok) {
+              $g2 = [System.Drawing.Graphics]::FromImage($bmp)
+              $g2.CopyFromScreen($pt.X, $pt.Y, 0, 0, (New-Object System.Drawing.Size $w, $hh))
+            }
+            $bmp.Save("$PWD\$name", [System.Drawing.Imaging.ImageFormat]::Png)
+            Write-Host "saved $name (${w}x${hh})"
+          }
+
+          $ff = Start-Process -FilePath "ffmpeg" -ArgumentList @(
+            '-y','-f','gdigrab','-framerate','15','-video_size','1440x900','-i','desktop',
+            '-t','600','-crf','26','-pix_fmt','yuv420p','game-take.mp4'
+          ) -PassThru -NoNewWindow
+          Start-Sleep -Seconds 3
+
+          $p = Start-Process -FilePath "target\release\AClinte.exe" -PassThru
+          Start-Sleep -Seconds 30
+          $p.Refresh()
+          $h = $p.MainWindowHandle
+          if ($h -eq [IntPtr]::Zero) { Write-Host "no launcher window in the second take"; Stop-Process -Id $ff.Id -Force -ErrorAction SilentlyContinue; exit 0 }
+          [void][Take2]::ShowWindow($h, 9)
+          [void][Take2]::MoveWindow($h, 0, 0, 1440, 900, $true)
+          Start-Sleep -Seconds 2
+          [void][Take2]::SetForegroundWindow($h)
+          Shot2 $h "10-second-home.png"
+          [Take2]::Click(720, 345)
+          Write-Host "pressed PLAY with mesa in place"
+          Start-Sleep -Seconds 8
+          Shot2 $h "11-second-play.png"
+
+          $seen = $false
+          for ($i = 0; $i -lt 24; $i++) {
+            Start-Sleep -Seconds 15
+            $titles = [Take2]::Titles()
+            $n = $i * 15 + 15
+            $game = $titles | Where-Object { $_ -match "Minecraft|GLFW|LWJGL" }
+            Write-Host "t+${n}s game window: $game"
+            if (-not $seen) { Shot2 $h "12-t${n}.png" }
+            if ($game) {
+              $seen = $true
+              $gh = [IntPtr][int64](($game -split '\|')[-1].Trim())
+              Start-Sleep -Seconds 25
+              Shot2 $gh "13-game-t${n}.png"
+              Start-Sleep -Seconds 20
+              Shot2 $gh "14-game-t$($n + 45).png"
+            }
+          }
+          Write-Host "second take game window seen: $seen"
+          Stop-Process -Id $ff.Id -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 3
+          if (Test-Path game-take.mp4) { Write-Host "game-take.mp4 $((Get-Item game-take.mp4).Length) bytes" }
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: AClinte-launch-take
           path: |
             launch-take.mp4
+            game-take.mp4
+            10-second-home.png
+            11-second-play.png
+            12-*.png
+            13-*.png
+            14-*.png
             01-home.png
             02-offline-dialog.png
             03-name-typed.png
