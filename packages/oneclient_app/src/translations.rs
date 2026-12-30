@@ -92,13 +92,43 @@ pub fn names(code: Option<&str>) -> (String, String) {
         })
 }
 
+/// The languages this launcher offers. Arabic ships inside the binary; the community
+/// languages come from the translation server and only appear once they are downloaded,
+/// so nobody picks a language that would leave half the app in English.
+pub const BUNDLED: &[&str] = &["ar_SA"];
+
+/// The name of a language written in the language the launcher is showing right now:
+/// an English screen never shows Arabic script, and an Arabic screen never shows a
+/// language by its English name.
+pub fn label(code: Option<&str>) -> String {
+    let (native, english) = names(code);
+    if crate::i18n::rtl() {
+        native
+    } else if english.is_empty() {
+        native
+    } else {
+        english
+    }
+}
+
 pub fn choices() -> Vec<Option<String>> {
     std::iter::once(None)
-        .chain(available().into_iter().map(Some))
+        .chain(BUNDLED.iter().map(|code| Some((*code).to_string())))
+        .chain(
+            available()
+                .into_iter()
+                .filter(|code| !BUNDLED.iter().any(|b| b.eq_ignore_ascii_case(code)))
+                .map(Some),
+        )
         .collect()
 }
 
 pub fn coverage(code: Option<&str>) -> Option<u32> {
+    if let Some(code) = code
+        && let Some(percentage) = i18n::bundled_coverage(code)
+    {
+        return Some(percentage);
+    }
     match code {
         None => Some(100),
         Some(code) if WANTED.read().unwrap_or_else(|e| e.into_inner()).as_deref() == Some(code) => {
@@ -125,6 +155,15 @@ pub fn select(language: Option<String>) {
         }
         wanted.clone_from(&language);
     }
+    if let Some(table) = language.as_deref().and_then(i18n::bundled) {
+        // A shipped language is installed from the binary: no download, no waiting,
+        // and it is the same table on every machine.
+        i18n::install(Some(table.clone()));
+        i18n::set_code(language.as_deref());
+        notify_changed();
+        return;
+    }
+    i18n::set_code(language.as_deref());
     install_cached(language.as_deref());
     WAKE.notify_one();
 }

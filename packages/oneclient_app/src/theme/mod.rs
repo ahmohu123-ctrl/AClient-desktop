@@ -19,6 +19,9 @@ pub const DEFAULT_FONT: &str = "Poppins";
 pub const MONO_FONT: &str = "JetBrains Mono";
 pub const MINECRAFT_FONT: &str = "Minecraft";
 pub const NOTO_FONT: &str = "Noto Sans";
+/// The family the whole app switches to in Arabic: it carries both Arabic and Latin
+/// glyphs, so a single family covers every label once the language changes.
+pub const ARABIC_FONT: &str = "Noto Sans Arabic";
 const PIXEL_BOOST_MAX: f32 = 2.5;
 const PIXEL_BOOST_END: f32 = 17.;
 const PIXEL_BOOST_RANGE: f32 = 8.;
@@ -327,7 +330,7 @@ pub fn pixel_font_size_of(family: &str) -> Option<f32> {
 }
 
 pub fn font_families() -> Vec<String> {
-    let mut families: Vec<String> = [DEFAULT_FONT, MONO_FONT, MINECRAFT_FONT]
+    let mut families: Vec<String> = [DEFAULT_FONT, MONO_FONT, MINECRAFT_FONT, ARABIC_FONT]
         .into_iter()
         .map(str::to_string)
         .chain(
@@ -437,6 +440,9 @@ fn derived_variant(theme: &Theme, base: Palette, taken: impl Fn(&str) -> bool) -
 }
 
 pub fn font() -> String {
+    if crate::i18n::rtl() {
+        return ARABIC_FONT.to_string();
+    }
     colors::active_theme().font.clone()
 }
 
@@ -525,6 +531,9 @@ pub fn load_fonts() -> Vec<(Cow<'static, str>, Bytes)> {
         (NOTO_FONT, "aclinte/fonts/NotoSans-Light.ttf"),
         (NOTO_FONT, "aclinte/fonts/NotoSans-Regular.ttf"),
         (NOTO_FONT, "aclinte/fonts/NotoSans-Medium.ttf"),
+        (ARABIC_FONT, "aclinte/fonts/NotoSansArabic-Regular.ttf"),
+        (ARABIC_FONT, "aclinte/fonts/NotoSansArabic-Medium.ttf"),
+        (ARABIC_FONT, "aclinte/fonts/NotoSansArabic-SemiBold.ttf"),
     ];
 
     let mut fonts: Vec<(Cow<'static, str>, Bytes)> = FONTS

@@ -31,7 +31,7 @@ impl Component for SettingsLanguage {
 }
 
 fn language_row(code: Option<String>, is_selected: bool, dispatch: Actions) -> impl IntoElement {
-    let (native, english) = translations::names(code.as_deref());
+    let name = translations::label(code.as_deref());
     let coverage = translations::coverage(code.as_deref());
 
     rect()
@@ -55,18 +55,11 @@ fn language_row(code: Option<String>, is_selected: bool, dispatch: Actions) -> i
                 .spacing(2.)
                 .child(
                     label()
-                        .text(native)
+                        .text(name)
                         .font_size(text_size(16.))
                         .font_weight(FontWeight::SEMI_BOLD)
                         .color(colors::fg_primary()),
-                )
-                .maybe_child((!english.is_empty()).then(|| {
-                    label()
-                        .text(english)
-                        .font_size(text_size(12.))
-                        .color(colors::fg_secondary())
-                        .into_element()
-                })),
+                ),
         )
         .maybe_child(coverage.map(|percentage| {
             label()

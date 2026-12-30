@@ -35,6 +35,7 @@ use crate::hooks::{
     use_clusters, use_dispatch, use_game_snapshot, use_launcher, use_settings_snapshot,
 };
 use crate::sound::{self, Cue};
+use crate::theme::font;
 use crate::utils::sort_clusters_for_home;
 use crate::view::app::{folder_in_use, launch_button_state, launch_syncing};
 
@@ -981,7 +982,7 @@ fn plain(
 ) -> impl IntoElement {
     label()
         .text(content.to_string())
-        .font_family("Noto Sans")
+        .font_family(font())
         .font_size(size * s)
         .font_weight(FontWeight::from(weight as i32))
         .letter_spacing(spacing * s)
@@ -1040,7 +1041,7 @@ fn menu_row(
         .child(
             label()
                 .text(name)
-                .font_family("Noto Sans")
+                .font_family(font())
                 .font_size(14. * s)
                 .max_lines(1)
                 .text_overflow(TextOverflow::Ellipsis)
@@ -1049,7 +1050,7 @@ fn menu_row(
         .maybe_child((!note.is_empty()).then(|| {
             label()
                 .text(note)
-                .font_family("Noto Sans")
+                .font_family(font())
                 .font_size(12. * s)
                 .max_lines(1)
                 .color(Color::from_rgb(104, 104, 116))
@@ -1112,7 +1113,7 @@ fn mod_list(ox: f32, oy: f32, s: f32, mods: &[(String, String)]) -> impl IntoEle
                         .child(
                             label()
                                 .text(name)
-                                .font_family("Noto Sans")
+                                .font_family(font())
                                 .font_size(15. * s)
                                 .line_height(1.25)
                                 .max_lines(1)
@@ -1130,7 +1131,7 @@ fn mod_list(ox: f32, oy: f32, s: f32, mods: &[(String, String)]) -> impl IntoEle
                         .child(
                             label()
                                 .text(version)
-                                .font_family("Noto Sans")
+                                .font_family(font())
                                 .font_size(13. * s)
                                 .line_height(1.25)
                                 .max_lines(1)

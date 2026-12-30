@@ -80,7 +80,7 @@ fn language_row(
     dispatch: Actions,
     mut chosen: State<String>,
 ) -> Element {
-    let (name, _) = translations::names(code.as_deref());
+    let name = translations::label(code.as_deref());
     let coverage = translations::coverage(code.as_deref());
 
     let background = if active {

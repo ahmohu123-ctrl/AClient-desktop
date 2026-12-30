@@ -3,11 +3,60 @@ use std::collections::HashMap;
 use std::fmt::Display;
 use std::sync::{LazyLock, RwLock};
 
-use freya::prelude::State;
+use freya::prelude::{State, TextAlign};
 
 pub(crate) static EN_US: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../lang/en_us.json")).expect("lang/en_us.json is valid")
 });
+
+/// Arabic ships inside the launcher: it has to be complete and identical on every machine,
+/// with no network round trip and no half-translated screen.
+pub(crate) static AR_SA: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../lang/ar_sa.json")).expect("lang/ar_sa.json is valid")
+});
+
+/// The language the launcher is currently showing, `None` for English.
+static CODE: RwLock<Option<String>> = RwLock::new(None);
+
+/// The table that ships inside the binary for `code`, if there is one.
+pub fn bundled(code: &str) -> Option<&'static HashMap<String, String>> {
+    if code.eq_ignore_ascii_case("ar_sa") {
+        Some(&AR_SA)
+    } else {
+        None
+    }
+}
+
+pub fn set_code(code: Option<&str>) {
+    let mut slot = CODE.write().unwrap_or_else(|e| e.into_inner());
+    slot.clone_from(&code.map(str::to_string));
+}
+
+pub fn code() -> Option<String> {
+    CODE.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Where text sits inside a box that is wider than it: the leading edge, which for
+/// Arabic is the right one.
+pub fn text_align() -> TextAlign {
+    if rtl() {
+        TextAlign::Right
+    } else {
+        TextAlign::Left
+    }
+}
+
+/// True while a right-to-left language is showing. Everything that lays itself out
+/// (rows, paddings, text alignment, icons) reads this and mirrors.
+pub fn rtl() -> bool {
+    CODE.read()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_deref()
+        .is_some_and(|code| {
+            let code = code.to_ascii_lowercase();
+            code.starts_with("ar") || code.starts_with("he") || code.starts_with("fa")
+        })
+}
 
 static ACTIVE: RwLock<Option<&'static HashMap<String, String>>> = RwLock::new(None);
 
@@ -31,6 +80,12 @@ pub fn install(table: Option<HashMap<String, String>>) {
 pub fn coverage() -> Option<u32> {
     let active = (*ACTIVE.read().unwrap_or_else(|e| e.into_inner()))?;
     Some((active.len() * 100 / EN_US.len().max(1)) as u32)
+}
+
+/// How much of the English table a shipped language actually covers.
+pub fn bundled_coverage(code: &str) -> Option<u32> {
+    let table = bundled(code)?;
+    Some((table.len() * 100 / EN_US.len().max(1)) as u32)
 }
 
 pub fn arity(text: &str) -> usize {

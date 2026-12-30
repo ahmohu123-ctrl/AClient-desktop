@@ -36,6 +36,10 @@ impl Component for RootLayout {
             .height(Size::fill())
             .background(colors::page())
             .color(colors::fg_primary())
+            // One place decides the typeface and the text edge for the whole window:
+            // switching to Arabic swaps the family and moves text to the right.
+            .font_family(crate::theme::font())
+            .text_align(crate::i18n::text_align())
             .overflow(Overflow::Clip)
             .child(
                 rect()
