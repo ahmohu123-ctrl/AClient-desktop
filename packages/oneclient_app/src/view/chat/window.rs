@@ -184,6 +184,7 @@ impl App for ChatApp {
             .background(colors::page())
             .color(colors::fg_primary())
             .font_family(theme::font())
+            .text_align(crate::i18n::text_align())
             .overflow(Overflow::Clip)
             .child(SocialPanel {
                 mode: PanelMode::Window,
