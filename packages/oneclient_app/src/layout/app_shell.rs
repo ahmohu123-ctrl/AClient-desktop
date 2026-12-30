@@ -621,6 +621,13 @@ pub(crate) fn navigate_back(at_home: bool) {
 }
 
 pub(crate) fn back_button(destination: &str) -> impl IntoElement {
+    // back leads the way the language reads: rightwards in Arabic
+    let arrow = if crate::i18n::rtl() {
+        IconType::ArrowRight
+    } else {
+        IconType::ArrowLeft
+    };
+
     Button::new()
         .ghost()
         .small()
@@ -628,7 +635,7 @@ pub(crate) fn back_button(destination: &str) -> impl IntoElement {
             // Only rendered off home so the history-empty fallback is reachable
             navigate_back(false);
         })
-        .margin(Gaps::new(0., 0., 0., 32.))
-        .child(Icon::new(IconType::ArrowLeft).size(12.))
+        .margin(crate::rtl::gaps(0., 0., 0., 32.))
+        .child(Icon::new(arrow).size(12.))
         .text(tf("oneclient.layout.back_to", &[&destination]))
 }
