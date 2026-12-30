@@ -1,0 +1,285 @@
+name: AClinte launch take
+
+# Records the launcher for real: it opens, the offline account signs in, PLAY is pressed,
+# the cluster prepares, and the game window is waited for. Everything is the app's own
+# pixels on a real Windows desktop, filmed with ffmpeg.
+on:
+  workflow_dispatch:
+    inputs:
+      offline_name:
+        description: Name for the offline account
+        required: false
+        default: Ahmed
+      wait_for_game:
+        description: Seconds to keep recording after PLAY
+        required: false
+        default: "420"
+
+concurrency:
+  group: aclinte-launch-take
+  cancel-in-progress: true
+
+jobs:
+  take:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install LLVM for skia-bindings
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          choco install llvm --no-progress -y
+          echo "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+
+      - name: Install ffmpeg for the screen recording
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          choco install ffmpeg --no-progress -y
+          ffmpeg -version | Select-Object -First 1
+
+      - name: Build the launcher (release, no installer)
+        timeout-minutes: 60
+        run: cargo build -p oneclient_app --release
+
+      - name: Skip onboarding
+        shell: pwsh
+        run: |
+          $json = '{"seen_onboarding":true,"accepted_tos_version":999,"accepted_privacy_version":999,"declined_tos":false,"start_maximized":false}'
+          foreach ($name in @("AClinte", "AClinte-dev")) {
+            $dir = Join-Path $env:APPDATA "AClinte\$name"
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            Set-Content -Path (Join-Path $dir "settings.json") -Value $json -Encoding utf8
+            Write-Host "wrote settings.json to $dir"
+          }
+
+      - name: Open it, sign in offline, press PLAY, and film it
+        timeout-minutes: 30
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type @"
+          using System;
+          using System.Text;
+          using System.Collections.Generic;
+          using System.Runtime.InteropServices;
+          public class Shot {
+            [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, IntPtr dwExtraInfo);
+            public static void KeyCombo(byte mod, byte key) {
+              keybd_event(mod, 0, 0, IntPtr.Zero);
+              System.Threading.Thread.Sleep(60);
+              keybd_event(key, 0, 0, IntPtr.Zero);
+              System.Threading.Thread.Sleep(80);
+              keybd_event(key, 0, 2, IntPtr.Zero);
+              keybd_event(mod, 0, 2, IntPtr.Zero);
+            }
+            [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
+            public struct DEVMODE {
+              [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+              public short dmSpecVersion; public short dmDriverVersion; public short dmSize; public short dmDriverExtra;
+              public int dmFields; public int dmPositionX; public int dmPositionY; public int dmDisplayOrientation; public int dmDisplayFixedOutput;
+              public short dmColor; public short dmDuplex; public short dmYResolution; public short dmTTOption; public short dmCollate;
+              [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+              public short dmLogPixels; public int dmBitsPerPel; public int dmPelsWidth; public int dmPelsHeight;
+              public int dmDisplayFlags; public int dmDisplayFrequency; public int dmICMMethod; public int dmICMIntent;
+              public int dmMediaType; public int dmDitherType; public int dmReserved1; public int dmReserved2;
+              public int dmPanningWidth; public int dmPanningHeight;
+            }
+            [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+            [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+            [DllImport("user32.dll", CharSet = CharSet.Ansi)] public static extern int EnumDisplaySettings(string d, int n, ref DEVMODE m);
+            [DllImport("user32.dll", CharSet = CharSet.Ansi)] public static extern int ChangeDisplaySettings(ref DEVMODE m, int f);
+            [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool repaint);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, IntPtr e);
+            public static void Click(int x, int y) {
+              SetCursorPos(x, y);
+              System.Threading.Thread.Sleep(150);
+              mouse_event(0x0002, 0, 0, 0, IntPtr.Zero);
+              System.Threading.Thread.Sleep(80);
+              mouse_event(0x0004, 0, 0, 0, IntPtr.Zero);
+            }
+            public static void Key(byte vk) {
+              keybd_event(vk, 0, 0, IntPtr.Zero);
+              System.Threading.Thread.Sleep(60);
+              keybd_event(vk, 0, 2, IntPtr.Zero);
+            }
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+            [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n);
+            [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr p);
+            public delegate bool EnumProc(IntPtr h, IntPtr p);
+            /// Every visible top-level window and its title, so the take can see the game appear.
+            public static List<string> Titles() {
+              List<string> found = new List<string>();
+              EnumWindows(delegate(IntPtr h, IntPtr p) {
+                if (!IsWindowVisible(h)) return true;
+                StringBuilder sb = new StringBuilder(512);
+                GetWindowTextW(h, sb, 512);
+                string t = sb.ToString();
+                if (t.Length > 0) {
+                  RECT r; GetWindowRect(h, out r);
+                  found.Add(t + " | " + (r.Right - r.Left) + "x" + (r.Bottom - r.Top) + " | " + h.ToInt64());
+                }
+                return true;
+              }, IntPtr.Zero);
+              return found;
+            }
+            public static string Set(int width, int height) {
+              DEVMODE mode = new DEVMODE();
+              mode.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+              int best = -1;
+              int bestHz = -1;
+              for (int i = 0; EnumDisplaySettings(null, i, ref mode) != 0; i++) {
+                if (mode.dmPelsWidth == width && mode.dmPelsHeight == height && mode.dmDisplayFrequency > bestHz) { best = i; bestHz = mode.dmDisplayFrequency; }
+              }
+              if (best < 0) { return "no " + width + "x" + height + " mode"; }
+              mode = new DEVMODE();
+              mode.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+              EnumDisplaySettings(null, best, ref mode);
+              int r = ChangeDisplaySettings(ref mode, 0x00000001);
+              return r == 0 ? "set " + width + "x" + height + " at " + mode.dmDisplayFrequency + "Hz" : "ChangeDisplaySettings " + r;
+            }
+          }
+          "@
+          function Shot([IntPtr]$h, [string]$name) {
+            $r = New-Object Shot+RECT
+            [void][Shot]::GetClientRect($h, [ref]$r)
+            $pt = New-Object Shot+POINT
+            [void][Shot]::ClientToScreen($h, [ref]$pt)
+            $w = $r.Right - $r.Left
+            $hh = $r.Bottom - $r.Top
+            $bmp = New-Object System.Drawing.Bitmap $w, $hh
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $hdc = $g.GetHdc()
+            $ok = [Shot]::PrintWindow($h, $hdc, 2)
+            $g.ReleaseHdc($hdc)
+            if (-not $ok) {
+              $g2 = [System.Drawing.Graphics]::FromImage($bmp)
+              $g2.CopyFromScreen($pt.X, $pt.Y, 0, 0, (New-Object System.Drawing.Size $w, $hh))
+            }
+            $bmp.Save("$PWD\$name", [System.Drawing.Imaging.ImageFormat]::Png)
+            Write-Host "saved $name (${w}x${hh})"
+          }
+          function Wait-Size($h, $w, $hh) {
+            for ($i = 0; $i -lt 60; $i++) {
+              [void][Shot]::MoveWindow($h, 0, 0, $w, $hh, $true)
+              Start-Sleep -Milliseconds 250
+              $r = New-Object Shot+RECT
+              [void][Shot]::GetClientRect($h, [ref]$r)
+              if (($r.Right - $r.Left) -eq $w -and ($r.Bottom - $r.Top) -eq $hh) { return "ok" }
+            }
+            return "did not reach ${w}x${hh}"
+          }
+
+          Write-Host "display: $([Shot]::Set(1440, 900))"
+          Start-Sleep -Seconds 2
+
+          # the film starts before the app does, so the first frame is the app appearing
+          $ff = Start-Process -FilePath "ffmpeg" -ArgumentList @(
+            '-y','-f','gdigrab','-framerate','15','-video_size','1440x900','-i','desktop',
+            '-t','900','-crf','26','-pix_fmt','yuv420p','launch-take.mp4'
+          ) -PassThru -NoNewWindow
+          Start-Sleep -Seconds 3
+
+          $p = Start-Process -FilePath "target\release\AClinte.exe" -PassThru
+          Start-Sleep -Seconds 35
+          $p.Refresh()
+          $h = $p.MainWindowHandle
+          if ($h -eq [IntPtr]::Zero) { throw "the launcher never showed a window" }
+          [void][Shot]::ShowWindow($h, 9)
+          Write-Host "launcher sized: $(Wait-Size $h 1440 900)"
+          [void][Shot]::SetForegroundWindow($h)
+          Start-Sleep -Seconds 2
+          Shot $h "01-home.png"
+
+          # offline sign-in: the design's own button, then the name, then Enter
+          [void][Shot]::SetForegroundWindow($h)
+          Start-Sleep -Milliseconds 400
+          [Shot]::Click(591, 797)
+          Start-Sleep -Seconds 3
+          Shot $h "02-offline-dialog.png"
+
+          [void][Shot]::SetForegroundWindow($h)
+          Start-Sleep -Milliseconds 500
+          [System.Windows.Forms.SendKeys]::SendWait("${{ inputs.offline_name }}")
+          Start-Sleep -Seconds 1
+          Shot $h "03-name-typed.png"
+          [Shot]::Key(0x0D)
+          Start-Sleep -Seconds 6
+          Shot $h "04-signed-in.png"
+
+          # PLAY, and then the game is given its time
+          [void][Shot]::SetForegroundWindow($h)
+          Start-Sleep -Milliseconds 500
+          [Shot]::Click(720, 345)
+          Write-Host "pressed PLAY"
+          Start-Sleep -Seconds 6
+          Shot $h "05-after-play.png"
+
+          $wait = [int]"${{ inputs.wait_for_game }}"
+          $seen = $false
+          for ($i = 0; $i -lt [math]::Floor($wait / 15); $i++) {
+            Start-Sleep -Seconds 15
+            $titles = [Shot]::Titles()
+            $n = $i * 15 + 15
+            Write-Host "--- t+${n}s ---"
+            $titles | ForEach-Object { Write-Host "  window: $_" }
+            if (-not $seen) {
+              Shot $h "06-t${n}.png"
+            }
+            $game = $titles | Where-Object { $_ -match "Minecraft|GLFW|LWJGL" }
+            if ($game) {
+              Write-Host "game window is up: $game"
+              $seen = $true
+              $gh = [IntPtr][int64](($game -split '\|')[-1].Trim())
+              Start-Sleep -Seconds 20
+              Shot $gh "07-game-t${n}.png"
+            }
+          }
+
+          Write-Host "game window seen: $seen"
+          Stop-Process -Id $ff.Id -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 3
+          if (Test-Path launch-take.mp4) { Write-Host "launch-take.mp4 $((Get-Item launch-take.mp4).Length) bytes" }
+
+          # what the launcher itself said, for when the game does not come up
+          foreach ($name in @("AClinte", "AClinte-dev")) {
+            $dir = Join-Path $env:APPDATA "AClinte\$name"
+            Get-ChildItem -Path $dir -Recurse -Include *.log, *.txt -ErrorAction SilentlyContinue |
+              Select-Object -First 10 |
+              ForEach-Object {
+                Write-Host "===== $($_.FullName) ====="
+                Get-Content $_.FullName -Tail 80
+              }
+            $java = Join-Path $dir "metadata\java"
+            if (Test-Path $java) { Get-ChildItem $java -Recurse -Filter java.exe | ForEach-Object { Write-Host "java: $($_.FullName)" } }
+          }
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: AClinte-launch-take
+          path: |
+            launch-take.mp4
+            01-home.png
+            02-offline-dialog.png
+            03-name-typed.png
+            04-signed-in.png
+            05-after-play.png
+            06-*.png
+            07-*.png
+          if-no-files-found: warn
