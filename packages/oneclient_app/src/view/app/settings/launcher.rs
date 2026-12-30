@@ -786,7 +786,7 @@ fn volume_slider(mut volume: State<f32>) -> impl IntoElement {
     let filled = *volume.read();
     rect()
         .horizontal()
-        .width(Size::px(180.))
+        .width(Size::px(170.))
         .height(Size::px(28.))
         .cross_align(Alignment::Center)
         .on_global_pointer_move(move |e: Event<PointerEventData>| {
@@ -819,9 +819,16 @@ fn volume_slider(mut volume: State<f32>) -> impl IntoElement {
                 ),
         )
         .child(
-            label()
-                .text(format!("{}%", (filled * 100.).round() as i32))
-                .font_size(12.)
-                .color(colors::fg_secondary()),
+            // its own box, so the number never wraps into a column of single digits
+            rect()
+                .width(Size::px(44.))
+                .main_align(Alignment::End)
+                .child(
+                    label()
+                        .text(format!("{}%", (filled * 100.).round() as i32))
+                        .font_size(12.)
+                        .max_lines(1)
+                        .color(colors::fg_secondary()),
+                ),
         )
 }
