@@ -252,7 +252,7 @@ impl Component for PanelHeader {
                         icon: IconType::XClose,
                         tooltip: t("oneclient.chat.common.close"),
                         on_press: EventHandler::new(move |_| close.close_social()),
-                    })),
+                    }))
             .into_element(),
         );
 
