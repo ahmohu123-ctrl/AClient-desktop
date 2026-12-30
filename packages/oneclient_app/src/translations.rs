@@ -138,13 +138,19 @@ pub fn coverage(code: Option<&str>) -> Option<u32> {
     }
 }
 
-pub fn init(language: Option<String>) {
-    // A build that has to photograph the launcher in another language says so here,
-    // the same way the capture pins the idle pose.
-    let language = std::env::var("ACLINTE_LANG")
+/// A build that has to photograph the launcher in another language says so in the
+/// environment, the same way the capture pins the idle pose. It wins over the setting,
+/// because the screen that draws the settings asks for the saved language again on its
+/// first frame and would otherwise put English back.
+fn forced() -> Option<String> {
+    std::env::var("ACLINTE_LANG")
         .ok()
-        .filter(|code| !code.trim().is_empty())
-        .or(language);
+        .map(|code| code.trim().to_string())
+        .filter(|code| !code.is_empty())
+}
+
+pub fn init(language: Option<String>) {
+    let language = forced().or(language);
     if let Some(manifest) = cached_manifest() {
         *AVAILABLE.write().unwrap_or_else(|e| e.into_inner()) =
             manifest.0.files.into_keys().collect();
@@ -153,7 +159,7 @@ pub fn init(language: Option<String>) {
 }
 
 pub fn select(language: Option<String>) {
-    let language = language.filter(|code| valid_code(code));
+    let language = forced().or(language).filter(|code| valid_code(code));
     {
         let mut wanted = WANTED.write().unwrap_or_else(|e| e.into_inner());
         if *wanted == language {
