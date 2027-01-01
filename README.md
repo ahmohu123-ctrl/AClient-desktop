@@ -1,3 +1,14 @@
+# AClient desktop
+
+The Tauri + Rust shell that builds the AClient Windows installer, and the app behind the
+installers on [Releases](https://github.com/ahmohu123-ctrl/AClient-desktop/releases).
+
+It began as a rebranded fork of Polyfrost's
+[OneLauncher](https://github.com/Polyfrost/OneLauncher) (GPL-3.0). Their copyright notices
+stay in the source, and the original README follows below.
+
+---
+
 ---
 
 ## AClinte
